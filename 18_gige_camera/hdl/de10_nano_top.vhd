@@ -2,6 +2,9 @@ library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
+library altera_mf;
+use altera_mf.altera_mf_components.all;
+
 --------------------------------------------------------------------------------
 -- Top-level wrapper for 18_gige_camera on the DE10-Nano board.
 --
@@ -9,7 +12,10 @@ use ieee.numeric_std.all;
 --   - The ARM Cortex-A9 HPS with its DDR3 SDRAM controller
 --   - A Lightweight HPS-to-FPGA AXI bridge (camera CSRs at 0xFF200000)
 --   - An FPGA-to-HPS AXI bridge carrying the frame writes into DDR
---   - cam_frame_writer: D5M capture + test-pattern generator + frame writer
+--   - cam_frame_writer: D5M capture, image pipeline (ISP), test-pattern
+--     generator and frame writer
+--   - cam_pll: the 96 MHz clock that samples the sensor's pixel bus, with a
+--     phase camd adjusts, and the sensor's 24 MHz XCLKIN
 --   - hdmi_preview: the latest frame on the ADV7513 HDMI transmitter (720p60)
 --
 -- The TRDB-D5M sits on GPIO header JP1 (GPIO_0). Its I2C lines are open
@@ -116,7 +122,18 @@ architecture rtl of de10_nano_top is
       hdmi_scl_oe        : out   std_logic;
       hdmi_sda_oe        : out   std_logic;
       hdmi_scl_in        : in    std_logic;
-      hdmi_sda_in        : in    std_logic
+      hdmi_sda_in        : in    std_logic;
+      cam_phase_phase_en        : out std_logic;
+      cam_phase_updn            : out std_logic;
+      cam_phase_cntsel          : out std_logic_vector(4 downto 0);
+      cam_phase_phase_done      : in  std_logic;
+      cam_phase_locked          : in  std_logic;
+      pll_phase_en_phase_en     : in  std_logic;
+      pll_updn_updn             : in  std_logic;
+      pll_cntsel_cntsel         : in  std_logic_vector(4 downto 0);
+      pll_phase_done_phase_done : out std_logic;
+      pll_scanclk_scanclk       : in  std_logic;
+      pll_locked_export         : out std_logic
     );
   end component hps_system;
 
@@ -124,7 +141,16 @@ architecture rtl of de10_nano_top is
   signal scl_oe    : std_logic;
   signal sda_oe    : std_logic;
   signal hdmi_scl_oe : std_logic;
+  signal hdmi_pclk   : std_logic;
+  signal hdmi_clk_q  : std_logic_vector(0 downto 0);
   signal hdmi_sda_oe : std_logic;
+
+  -- cam_pll's dynamic phase shift port, driven by cam_frame_writer
+  signal phase_en   : std_logic;
+  signal phase_updn : std_logic;
+  signal phase_cnt  : std_logic_vector(4 downto 0);
+  signal phase_done : std_logic;
+  signal pll_locked : std_logic;
 
 begin
 
@@ -143,6 +169,33 @@ begin
 
   -- Open-drain I2C to the ADV7513
   hdmi_i2c_scl <= '0' when hdmi_scl_oe = '1' else 'Z';
+
+  -- HDMI_TX_CLK is the pixel clock inverted, from the output registers of
+  -- its I/O cell: data, DE and the syncs leave their I/O-cell registers at
+  -- the pixel clock's rising edge with the same delay as this clock, so the
+  -- ADV7513 (which samples at HDMI_TX_CLK's rising edge) sees them half a
+  -- period, 6.7 ns, after they change and before they change again,
+  -- whatever the fitter does. A clock sent through fabric routing arrived
+  -- about when the data changed, and the picture flickered or lost lines
+  -- depending on the build.
+  hdmi_clk_out : altddio_out
+    generic map (
+      intended_device_family => "Cyclone V",
+      extend_oe_disable      => "OFF",
+      invert_output          => "OFF",
+      lpm_hint               => "UNUSED",
+      lpm_type               => "altddio_out",
+      oe_reg                 => "UNREGISTERED",
+      power_up_high          => "OFF",
+      width                  => 1
+    )
+    port map (
+      datain_h => "0",
+      datain_l => "1",
+      outclock => hdmi_pclk,
+      dataout  => hdmi_clk_q
+    );
+  hdmi_tx_clk <= hdmi_clk_q(0);
   hdmi_i2c_sda <= '0' when hdmi_sda_oe = '1' else 'Z';
 
   hps_system_inst : hps_system
@@ -180,7 +233,7 @@ begin
       d5m_scl_in         => d5m_sclk,
       d5m_sda_in         => d5m_sdata,
       -- ADV7513
-      hdmi_tx_clk        => hdmi_tx_clk,
+      hdmi_tx_clk        => hdmi_pclk,
       hdmi_tx_d          => hdmi_tx_d,
       hdmi_tx_de         => hdmi_tx_de,
       hdmi_tx_hs         => hdmi_tx_hs,
@@ -189,7 +242,19 @@ begin
       hdmi_scl_oe        => hdmi_scl_oe,
       hdmi_sda_oe        => hdmi_sda_oe,
       hdmi_scl_in        => hdmi_i2c_scl,
-      hdmi_sda_in        => hdmi_i2c_sda
+      hdmi_sda_in        => hdmi_i2c_sda,
+      -- cam_pll phase stepping (scanclk = the fabric clock)
+      cam_phase_phase_en        => phase_en,
+      cam_phase_updn            => phase_updn,
+      cam_phase_cntsel          => phase_cnt,
+      cam_phase_phase_done      => phase_done,
+      cam_phase_locked          => pll_locked,
+      pll_phase_en_phase_en     => phase_en,
+      pll_updn_updn             => phase_updn,
+      pll_cntsel_cntsel         => phase_cnt,
+      pll_phase_done_phase_done => phase_done,
+      pll_scanclk_scanclk       => fpga_clk1_50,
+      pll_locked_export         => pll_locked
     );
 
 end architecture rtl;

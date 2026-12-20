@@ -49,9 +49,37 @@ static int same_peer(const struct sockaddr_in *a, const struct sockaddr_in *b)
     return a->sin_addr.s_addr == b->sin_addr.s_addr && a->sin_port == b->sin_port;
 }
 
+/* Largest image with the binning in `img` (the sensor's, then the image
+ * pipeline's): the same field of view in fewer pixels. */
+static uint32_t width_max(const struct camera *c, const struct image_cfg *img)
+{
+    return c->sensor_width / img->binning / img->digital_binning / WIDTH_INC * WIDTH_INC;
+}
+
+static uint32_t height_max(const struct camera *c, const struct image_cfg *img)
+{
+    uint32_t h = c->sensor_height / img->binning -
+                 (img->binning == 4 ? BINNING4_HEIGHT_LOSS : 0);
+
+    return h / img->digital_binning / HEIGHT_INC * HEIGHT_INC;
+}
+
+static void full_field_of_view(const struct camera *c, struct image_cfg *img)
+{
+    img->offset_x = img->offset_y = 0;
+    img->width = width_max(c, img);
+    img->height = height_max(c, img);
+}
+
+/* The FPGA's test patterns are Bayer or Mono8 only: RGB8 needs the sensor. */
+static int rgb_needs_sensor(const struct camera *c)
+{
+    return c->src && c->src->rgb_needs_sensor;
+}
+
 uint32_t cam_payload_size(const struct image_cfg *img)
 {
-    return img->width * img->height;   /* all M1 formats are 8 bits/pixel */
+    return img->width * img->height * (img->pixel_format == PFNC_RGB8 ? 3 : 1);
 }
 
 uint64_t cam_timestamp(const struct camera *c)
@@ -79,6 +107,8 @@ void cam_init(struct camera *c, const struct cam_identity *id)
         .pixel_format = PFNC_BAYER_GR8,
         .test_pattern = TEST_PATTERN_GREY_HRAMP_MOVING,
         .frame_rate = 10.0f,
+        .binning = 1,
+        .digital_binning = 1, .color_correction = 1, .srgb = 1,
     };
 
     bs_set(c, BS_VERSION, 0x00010002);            /* GigE Vision 1.2 */
@@ -114,6 +144,13 @@ void cam_set_network(struct camera *c, const uint8_t mac[6], struct in_addr ip,
     bs_set(c, BS_MAC_LOW, get_be32(&mac[2]));
     bs_set(c, BS_CURRENT_IP, ntohl(ip.s_addr));
     bs_set(c, BS_CURRENT_MASK, ntohl(mask.s_addr));
+    pthread_mutex_unlock(&c->lock);
+}
+
+void cam_set_stream_source_port(struct camera *c, uint16_t port)
+{
+    pthread_mutex_lock(&c->lock);
+    bs_set(c, BS_SCSP0, port);
     pthread_mutex_unlock(&c->lock);
 }
 
@@ -173,8 +210,10 @@ static uint16_t read_word(const struct camera *c, uint32_t addr, uint32_t *v)
     }
 
     switch (addr) {
-    case REG_WIDTH_MAX:        *v = c->sensor_width; break;
-    case REG_HEIGHT_MAX:       *v = c->sensor_height; break;
+    case REG_WIDTH_MAX:        *v = width_max(c, &c->img); break;
+    case REG_HEIGHT_MAX:       *v = height_max(c, &c->img); break;
+    case REG_SENSOR_WIDTH:     *v = c->sensor_width; break;
+    case REG_SENSOR_HEIGHT:    *v = c->sensor_height; break;
     case REG_WIDTH:            *v = c->img.width; break;
     case REG_HEIGHT:           *v = c->img.height; break;
     case REG_OFFSET_X:         *v = c->img.offset_x; break;
@@ -189,6 +228,11 @@ static uint16_t read_word(const struct camera *c, uint32_t addr, uint32_t *v)
     case REG_TL_PARAMS_LOCKED: *v = c->tl_locked; break;
     case REG_FRAMES_SENT:      *v = c->frames_sent; break;
     case REG_FRAME_RATE_MAX:   *v = float_bits(frame_rate_max(c, &c->img)); break;
+    case REG_BINNING:          *v = c->img.binning; break;
+    case REG_BINNING_SKIP_ROWS: *v = c->img.skip_rows; break;
+    case REG_DIGITAL_BINNING:  *v = c->img.digital_binning; break;
+    case REG_COLOR_CORRECTION: *v = c->img.color_correction; break;
+    case REG_GAMMA_SRGB:       *v = c->img.srgb; break;
     case REG_CAPTURE_OVERFLOWS:
     case REG_CAPTURE_BAD_FRAMES:
         if (c->src && c->src->counters)
@@ -232,36 +276,78 @@ uint16_t cam_read(struct camera *c, uint32_t addr, uint8_t *out, size_t len,
 static uint16_t write_image_reg(struct camera *c, uint32_t addr, uint32_t v)
 {
     struct image_cfg *img = &c->img;
+    uint32_t wmax = width_max(c, img), hmax = height_max(c, img);
 
     if (c->acquiring)
         return GEV_STATUS_BUSY;
 
     switch (addr) {
     case REG_WIDTH:
-        if (v < WIDTH_MIN || v % WIDTH_INC || v + img->offset_x > c->sensor_width)
+        if (v < WIDTH_MIN || v % WIDTH_INC || v + img->offset_x > wmax)
             return GEV_STATUS_INVALID_PARAMETER;
         img->width = v;
         break;
     case REG_HEIGHT:
-        if (v < HEIGHT_MIN || v % HEIGHT_INC || v + img->offset_y > c->sensor_height)
+        if (v < HEIGHT_MIN || v % HEIGHT_INC || v + img->offset_y > hmax)
             return GEV_STATUS_INVALID_PARAMETER;
         img->height = v;
         break;
     case REG_OFFSET_X:
-        if (v % WIDTH_INC || v + img->width > c->sensor_width)
+        if (v % WIDTH_INC || v + img->width > wmax)
             return GEV_STATUS_INVALID_PARAMETER;
         img->offset_x = v;
         break;
     case REG_OFFSET_Y:
         /* Even offsets keep the Bayer phase (GR) unchanged. */
-        if (v % HEIGHT_INC || v + img->height > c->sensor_height)
+        if (v % HEIGHT_INC || v + img->height > hmax)
             return GEV_STATUS_INVALID_PARAMETER;
         img->offset_y = v;
         break;
+    case REG_BINNING:
+        /* The sensor must divide into whole images of the size increments. */
+        if ((v != 1 && v != 2 && v != 4) || c->sensor_width % (v * WIDTH_INC) ||
+            c->sensor_height % (v * HEIGHT_INC))
+            return GEV_STATUS_INVALID_PARAMETER;
+        if (v != img->binning) {
+            img->binning = v;
+            full_field_of_view(c, img);
+        }
+        break;
+    case REG_DIGITAL_BINNING:
+        /* The image pipeline bins RGB; a Bayer image stays as the sensor
+         * sends it. */
+        if ((v != 1 && v != 2 && v != 4) || (v != 1 && img->pixel_format == PFNC_BAYER_GR8))
+            return GEV_STATUS_INVALID_PARAMETER;
+        if (v != img->digital_binning) {
+            img->digital_binning = v;
+            full_field_of_view(c, img);
+        }
+        break;
+    case REG_COLOR_CORRECTION:
+        if (v > 1)
+            return GEV_STATUS_INVALID_PARAMETER;
+        img->color_correction = v;
+        break;
+    case REG_GAMMA_SRGB:
+        if (v > 1)
+            return GEV_STATUS_INVALID_PARAMETER;
+        img->srgb = v;
+        break;
+    case REG_BINNING_SKIP_ROWS:
+        if (v > 1)
+            return GEV_STATUS_INVALID_PARAMETER;
+        img->skip_rows = v;
+        break;
     case REG_PIXEL_FORMAT:
-        if (v != PFNC_MONO8 && v != PFNC_BAYER_GR8)
+        if (v != PFNC_MONO8 && v != PFNC_BAYER_GR8 && v != PFNC_RGB8)
+            return GEV_STATUS_INVALID_PARAMETER;
+        if (v == PFNC_RGB8 && img->test_pattern != TEST_PATTERN_OFF && rgb_needs_sensor(c))
             return GEV_STATUS_INVALID_PARAMETER;
         img->pixel_format = v;
+        if (v == PFNC_BAYER_GR8 && img->digital_binning != 1) {
+            img->digital_binning = 1;
+            full_field_of_view(c, img);
+        }
         break;
     }
     clamp_frame_rate(c);
@@ -335,6 +421,11 @@ static uint16_t write_reg_locked(struct camera *c, uint32_t addr, uint32_t v)
     case REG_OFFSET_X:
     case REG_OFFSET_Y:
     case REG_PIXEL_FORMAT:
+    case REG_BINNING:
+    case REG_BINNING_SKIP_ROWS:
+    case REG_DIGITAL_BINNING:
+    case REG_COLOR_CORRECTION:
+    case REG_GAMMA_SRGB:
         return write_image_reg(c, addr, v);
     case REG_ACQ_MODE:
         return v == 0 ? GEV_STATUS_SUCCESS : GEV_STATUS_INVALID_PARAMETER;
@@ -359,7 +450,8 @@ static uint16_t write_reg_locked(struct camera *c, uint32_t addr, uint32_t v)
         return GEV_STATUS_SUCCESS;
     }
     case REG_TEST_PATTERN:
-        if (v > TEST_PATTERN_COLOR_BAR)
+        if (v > TEST_PATTERN_COLOR_BAR ||
+            (v != TEST_PATTERN_OFF && c->img.pixel_format == PFNC_RGB8 && rgb_needs_sensor(c)))
             return GEV_STATUS_INVALID_PARAMETER;
         c->img.test_pattern = v;
         clamp_frame_rate(c);
@@ -371,6 +463,8 @@ static uint16_t write_reg_locked(struct camera *c, uint32_t addr, uint32_t v)
         return GEV_STATUS_SUCCESS;
     case REG_WIDTH_MAX:
     case REG_HEIGHT_MAX:
+    case REG_SENSOR_WIDTH:
+    case REG_SENSOR_HEIGHT:
     case REG_PAYLOAD_SIZE:
     case REG_FRAMES_SENT:
     case REG_FRAME_RATE_MAX:

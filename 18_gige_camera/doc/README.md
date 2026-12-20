@@ -10,8 +10,10 @@ milestones M0–M6, risks) is in
 |---|---|
 | **M0: Throughput spike** | Done 2026-10-25: [ADR-001](adr/ADR-001-gvsp-packetization.md) accepted provisionally; end-to-end loss check pending a ≥1 Gbit/s receiver |
 | **M1: Walking skeleton** | GigE path done 2026-10-25: FPGA test pattern → DDR → `camd` → GVSP passes Aravis's `arv-test`. HDMI output moved to M2, see [M1](#m1-walking-skeleton) |
-| **M2: Sensor bring-up** | In progress: D5M → FPGA → DDR → `camd` → GVSP works, data lines verified; HDMI preview works (720p60). Upright image, Bayer phase confirmed, auto exposure and white balance. See [M2](#m2-sensor-bring-up) |
-| M3–M6 | Not started |
+| **M2: Sensor bring-up** | In progress: D5M → FPGA → DDR → `camd` → GVSP works, data lines verified; HDMI preview works (720p60). Upright image, Bayer phase confirmed, auto exposure and white balance. Pixel clock 32 MHz with per-line sampling, see [Sampling the pixel bus](#sampling-the-pixel-bus). See [M2](#m2-sensor-bring-up) |
+| M3 | Not started |
+| **M4: Image pipeline** | Pulled forward, 2026-12-20: black level, white balance, demosaic, colour matrix, binning and gamma in the FPGA; `RGB8` and `Mono8` streams. See [Image pipeline in the FPGA](#image-pipeline-in-the-fpga) |
+| M5–M6 | Not started |
 
 Architecture decisions are recorded in [`adr/`](adr/).
 
@@ -292,8 +294,9 @@ The D5M replaces the test pattern as the frame source. `TestPattern` = `Off`
 streams the sensor; the FPGA test patterns stay available for verification.
 
 ```text
-MT9P001 ──JP1──► d5m_capture ──async_fifo──► cam_frame_writer ──F2H AXI──► DDR ring
-  ▲ PIXCLK domain (25 MHz)      (Gray pointers)   50 MHz fabric clock            │
+MT9P001 ──JP1──► cam_pix ─────async_fifo──► cam_frame_writer ──F2H AXI──► DDR ring
+  ▲ sampler, capture, image    (Gray pointers)   50 MHz fabric clock            │
+  │ pipeline: 96 MHz clocks                                                     │
   │ I2C, bit-banged from camd (ADR-009)                                         ▼
   └───────────────── camd --fpga: window = ROI, blanking = frame rate ── GVSP ──► PC
 ```
@@ -302,18 +305,22 @@ MT9P001 ──JP1──► d5m_capture ──async_fifo──► cam_frame_write
 
 | Piece | Where | Notes |
 |---|---|---|
-| Pixel bus capture | `hdl/d5m_capture.vhd` | PIXCLK domain. Samples DOUT/FVAL/LVAL in the I/O registers, keeps DOUT[11:4], packs 8 pixels per word. Trims one pixel on every side for the mirrored readout. Every frame ends with a trailer: lines, last line length, line period, OR/AND of all 12-bit pixels, overflow and irregular-line flags. |
+| Pixel bus sampling | `hdl/d5m_sampler.vhd`, `cam_ddr_in.vhd` | Samples every line of the bus each 5.2 ns in the I/O cells and uses, per line, the sample camd chose (see [Sampling the pixel bus](#sampling-the-pixel-bus)) |
+| Frame capture | `hdl/d5m_capture.vhd` | Finds frames and lines in the sampled bus, trims one pixel on every side for the mirrored readout, and measures each frame: lines, last line length, line period, OR/AND of all 12-bit pixels per Bayer position, irregular-line flag. |
+| Image pipeline | `hdl/cam_pix.vhd`, `isp_*.vhd` | Raw Bayer (DOUT[11:4]) untouched, or RGB8/Mono8 through the pipeline (see [Image pipeline in the FPGA](#image-pipeline-in-the-fpga)). Packs 8 bytes per word; every frame ends with a trailer and the statistics. |
 | Clock-domain crossing | `hdl/async_fifo.vhd` | 512 × 68-bit dual-clock FIFO, Gray-coded pointers, first-word fall-through |
 | Frame writer | `hdl/cam_frame_writer.vhd` | Sensor or test-pattern source. A sensor frame is published only if it has exactly Width × Height pixels; others count in `CaptureBadFrames`. A burst starts only when all its words are ready, so `write` never drops mid-burst. |
 | Word format | `hdl/cam_pkg.vhd` | Pixel, start-of-frame, trailer and fill words |
 | Sensor driver | `software/camd/mt9p001.c`, `i2c_bitbang.c` | Register map and timing model (row time, blanking, shutter) from the datasheet, unit-tested in `make test`; I2C bit-banged through the writer's `I2C` register ([ADR-009](adr/ADR-009-sensor-i2c.md)) |
 | Pin assignments | `quartus/de10_nano_pin_assignments.tcl` | JP1 header pin ↔ D5M signal ↔ FPGA pin, from the TRDB-D5M and DE10-Nano user manuals |
+| Live viewer | `client/viewer.py`, `client/viewer.html` | The stream in a web browser, on Windows or Linux, with no packages to install (see [Live viewer](#live-viewer)) |
 | Bring-up tools | `camd --sensor-test`, `camd --sensor-reg`, `client/grab.py`, `client/soak.py` | Data-line test, register peek/poke, PNG snapshot, long streaming run |
+| Binning | `software/camd/mt9p001.c`, `camera.c` | 2× and 4× sensor binning: the full field of view at up to 43 fps (see [Binning](#binning-the-full-field-of-view-at-a-higher-frame-rate)) |
 | Auto exposure | `software/camd/ae.c` | Frame mean → exposure, then gain; unit-tested in closed loop (see [Auto exposure](#auto-exposure)) |
 | HDMI preview | `hdl/hdmi_preview.vhd`, `software/camd/adv7513.c` | The latest frame on HDMI, 720p60 (see [HDMI preview](#hdmi-preview)) |
 
 New camera features: `AcquisitionFrameRate`'s maximum follows the ROI (the
-sensor at 25 MHz PIXCLK does 3.66 fps at full resolution), and two
+sensor at its 32 MHz pixel clock does 4.68 fps at full resolution), and two
 diagnostics counters, `CaptureOverflows` and `CaptureBadFrames`.
 
 ### Procedure
@@ -326,6 +333,7 @@ make sensor-test HOST=de10nano             # all 12 data lines, glitch count
 make run-camd HOST=de10nano                # camd --fpga [--ae-target 110] [--exposure-us N --gain G]
 
 # On a PC on the board's link:
+python3 client/viewer.py --host 192.168.10.2             # live image in the browser
 python3 client/grab.py --host 192.168.10.2 --fps 3 --out frame.png
 python3 client/soak.py --host 192.168.10.2 --duration 3600
 ```
@@ -391,8 +399,11 @@ camd: HBmin 450, full-res max 3.66 fps at 25 MHz PIXCLK
   | 1 | 4/4 | 0/4 | 4/4 | 4/4 | 4/4 |
   | 2, 3, 7 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 |
 
-  camd runs the sensor at DOUT slew 0 (R0x07 = 0x0382). Re-check this before
-  raising PIXCLK.
+  That was with PIXCLK as the capture clock. Since the FPGA samples the bus
+  with its own clock (2026-12-19) the DOUT slew rate no longer matters: the
+  margin at 32 MHz is the same with slew 0, 3 and 7. camd leaves DOUT at 7
+  and sets PIXCLK, which is only observed, to 2 (R0x07 = 0x1D02);
+  `--dout-slew` changes it.
 - **The sensor's test pattern is invisible with Row BLC on.** It enters the
   data path before the digital black-level correction, which subtracts the
   dark-column average (the pattern itself) and adds Row_Black_Target: every
@@ -408,18 +419,239 @@ camd: HBmin 450, full-res max 3.66 fps at 25 MHz PIXCLK
   drop the frames the sensor sends while it reconfigures, so a ROI change
   never reaches the client as a torn frame.
 
+- **With 16 ring buffers the writer wrote past the ring** (found
+  2026-12-19, in the design since M1). Its 4-bit buffer index plus one never
+  reached a count of 16, so the address kept growing by the stride: the 16
+  buffers camd reads were written once and then replayed, and after the
+  64 MB the bridge answered every burst with an error ("FPGA reported a DDR
+  write error"). Any image small enough for 16 buffers was affected (1280 ×
+  720 is; full resolution uses 13). It showed as measurements that did not
+  react to anything. `test_ring_of_16_buffers_wraps` covers it now.
+
+### Sampling the pixel bus
+
+The sensor's pixel clock is not used as a clock in the FPGA. One PLL
+(`cam_pll`) makes the sensor's 24 MHz XCLKIN and the FPGA's sampling clock,
+so the sensor's pixel clock, which its own PLL derives from XCLKIN, keeps a
+constant phase to the sampling clock, unknown until measured.
+
+```text
+cam_pll (VCO 960 MHz) ─┬─ 24 MHz ──► XCLKIN ──► sensor PLL (VCO 192 MHz) ──► pixel clock
+                       │                                                      32 MHz (÷6), 48 (÷4);
+                       │                                                      24: PLL off
+                       ├─ 96 MHz, phase steps of 130 ps ──► d5m_sampler (both edges: 5.2 ns)
+                       └─ 96 MHz, fixed ──► d5m_capture, image pipeline
+```
+
+`d5m_sampler` samples all 14 lines (DOUT[11:0], LINE_VALID, FRAME_VALID) on
+both edges of its clock, in the two input registers of each I/O cell, keeps
+the last 12 samples of every line and passes on, once per pixel, the sample
+that the line's tap selects (`SAMPLE_TAPS`). Each line has its own tap. The
+pixels cross to the pipeline's clock in a small dual-clock FIFO.
+
+At start camd calibrates (`taps_calibrate` in `source_fpga.c`): it sets a
+320 × 32 window at the highest frame rate, switches the sensor's color-field
+test pattern on, and reads the frame statistics for every tap and ten clock
+phases per tap, 120 sampling points 0.52 ns apart:
+
+1. LINE_VALID and FRAME_VALID: the points that give well-formed frames,
+   three in a row, and where LINE_VALID's edge is; both get the tap half a
+   pixel from that edge.
+2. The data lines, with ten patterns (below): for every line the points at
+   which it reads all of them.
+3. All lines share the clock phase, so camd takes the phase that leaves the
+   worst line the most distance to a bad point, and for every data line the
+   tap in the middle of its good range.
+
+It tries 32 MHz first and falls back to 24 MHz if the distance is under
+1.5 ns. `camd --sensor-test` prints the map, then checks every data line
+with constant fields (all 0, all 1, alternating, walking 1):
+
+```text
+pixel clock 32 MHz:
+  valid  .....................................#....#................................O.....................#....#.................
+  D11    #################################################################......O..............####.####...##....################
+  D10    ###########################################################.####.......O.............##########...........##############
+  ...
+  D0     ########################################################....#....................O........................####.#########
+  (one column = 521 ps, earlier to the right; . right, # wrong, O the point used; 10 columns = one tap, 60 = one pixel)
+camd: pixel bus at 32 MHz: sampling 3.6 ns from the nearest bad point (pixel period 31.2 ns)
+PASS: all 12 data lines, no glitched frames
+```
+
+What was measured on the DE10-Nano with the D5M on its 40-pin flat cable
+(2026-12-19 and 20), and what follows from it:
+
+| Pixel clock | Distance to the nearest bad point | Wrong pixels in sensor images | |
+|---|---|---|---|
+| 96 MHz | none: DOUT[11:8] have no point that reads all patterns | 38 % | not offered |
+| 64 MHz | malformed frames at every point | | the sensor's PLL, see below |
+| 48 MHz | 0.5–1.3 ns | under 0.001 % at the calibrated point; 4.6 % one tap away | `--pixclk-mhz 48` |
+| **32 MHz** | 3.6–4.9 ns | under 0.001 % | default |
+| 24 MHz | 5.5–11.5 ns | under 0.001 % | fallback, `--pixclk-mhz 24` |
+
+("Wrong pixels": of a still scene, the pixels more than 40/255 from their
+median over 9 frames, at gain 8 to 12. Under 0.001 % is the noise.)
+
+- **A line's edges move with what its neighbours do.** With all 12 lines
+  switching the same way (0x000 ↔ 0xFFF) the upper lines arrive up to 5 ns
+  later than with neighbours switching in opposite ways (0xAAA ↔ 0x555).
+  The slew rate setting does not change that.
+- **A line that keeps its level reads wrong while its neighbours switch,**
+  for about 6 ns, starting about 8 ns after they switched (crosstalk on the
+  cable; worst on DOUT[11:9]). The first calibration patterns switched every
+  line at every pixel and did not see it: at 48 MHz they showed a 9 ns good
+  range, and camd sampled in the middle of it, where a sensor image had
+  4.6 % of its bright pixels wrong (0xBxx read as 0xFxx: DOUT[10] high with
+  DOUT[11], [9] and [8]). Six patterns in which every third line keeps its
+  level, low or high, while the others switch make the calibration see what
+  a sensor image does. A calibration must be checked against sensor images.
+- Together the two effects take 15 to 20 ns of every pixel period. That is
+  why 96 MHz (10.4 ns) cannot work over this cable whatever the FPGA does,
+  48 MHz (20.8 ns) leaves about 1 ns, and 32 MHz (31.2 ns) is the fastest
+  clock with a comfortable margin.
+- **The sensor's PLL is pickier than its datasheet.** From 24 MHz it gives
+  well-formed frames with a VCO of 192 MHz (M 16, N 2) divided by 2, 4 or 6.
+  A division by 3 (64 MHz) and VCOs of 256, 288 or 320 MHz gave lines of
+  varying length at every sampling point. Now and then the first frames
+  after the switch to the PLL are malformed too; camd then powers the
+  sensor up again, up to three times.
+- **LINE_VALID needs its own care.** Sampled just before or just after its
+  edge it gives frames of the same shape, so a check of the frame shape
+  does not show where the edge is; but the lines then start one pixel
+  earlier or later. A first version chose LINE_VALID's tap per clock phase
+  and in about half the starts ended up on both sides of the edge: the
+  data lines read the patterns perfectly, with green and red/blue
+  exchanged, for some phases, and the map came out striped. camd now finds
+  the edge (the pattern reads exchanged on one side of it) and gives
+  LINE_VALID and FRAME_VALID one tap half a pixel away, for all phases.
+- The writer counts the phase steps (`PHASE` reads the position), and camd
+  always works between 0 and 36 steps from the PLL's starting phase (one
+  tap is 40 steps), so the clock does not wander off over many starts.
+- **Sampling at 192 MHz was not worth it.** With a sample every 2.6 ns the
+  path from two of the I/O cells into the fabric missed timing by 0.3 ns
+  (the way out of an I/O cell takes up to 4 ns, and the clock reaches it
+  1 ns later than the fabric). 96 MHz meets timing with 2.3 ns to spare,
+  and the clock phase steps give the resolution anyway.
+- The calibration takes 10 to 20 s at every start of camd. It holds until
+  the sensor is reset; temperature drift is not tracked.
+
+### Image pipeline in the FPGA
+
+`PixelFormat` `BayerGR8` is the sensor's data untouched, as before. `RGB8`
+and `Mono8` come out of an image pipeline in the FPGA (`hdl/cam_pix.vhd`),
+one pixel per clock at 96 MHz, on 12-bit linear values until the last step:
+
+```text
+sensor, 12 bit Bayer
+  │  black level      subtract 168 (the sensor's black target), clamp at 0
+  │  white balance    × gain per color, in 1/256 (finer than the sensor's 1/8 steps)
+  │  5x5 window       4 line buffers, borders mirrored ──► statistics for AE and AWB
+  │  demosaic         Malvar-He-Cutler: bilinear, corrected by the gradient of the known color
+  │  color matrix     3x3, signed, in 1/1024 (ColorCorrectionEnable)
+  │  binning          average of 1x1, 2x2 or 4x4 RGB pixels (DigitalBinning)
+  │  gamma            table 12 → 8 bit per channel: sRGB curve or linear (GammaSRGB)
+  │  luma             Y = (77 R + 150 G + 29 B) / 256 for Mono8
+  ▼
+RGB8 (3 bytes per pixel) or Mono8 ──► 64-bit words ──► async_fifo ──► DDR
+```
+
+| Feature | Values | |
+|---|---|---|
+| `PixelFormat` | `BayerGR8`, `Mono8`, `RGB8` | `RGB8` needs the sensor (the FPGA test patterns are Bayer or grey) |
+| `DigitalBinning` | 1, 2, 4 | Averages after demosaicing, in linear light: a smaller image with less noise and no aliasing, at the sensor's frame rate for the unbinned image. Combines with the sensor's `Binning*`. `Width`, `Height` and the maxima follow. Not for `BayerGR8`. |
+| `ColorCorrectionEnable` | on (default), off | The matrix below, or the unit matrix |
+| `GammaSRGB` | on (default), off | sRGB transfer curve, or the top 8 bits |
+
+- **Why these algorithms.** Malvar-He-Cutler needs only additions and
+  shifts on a 5x5 neighbourhood and is clearly sharper and freer of color
+  fringes than bilinear interpolation. Binning after demosaicing uses every
+  pixel, unlike the sensor's row skipping. All the arithmetic before the
+  gamma table is linear, where white balance, color mixing and averaging
+  are physically right; the table then makes the image look right on a
+  monitor and keeps detail in the shadows that a plain cut to 8 bits loses.
+- **Auto exposure and white balance read the FPGA's statistics** now, for
+  every pixel format: per frame, sums over all 2x2 Bayer cells without a
+  saturated value (and their number: the rest is the clipped part), and the
+  same over the cells that look neutral (R and B between 0.75 and 1.31 of
+  G). camd no longer reads frames for that. White balance uses the neutral
+  cells, so a colored object in view pulls it far less than the grey-world
+  average over everything did. The sensor's analog gains still do most of
+  the balance (before the ADC, where it costs the least noise); the
+  pipeline's gains supply what their 1/8 steps leave.
+- **The color matrix is a typical one for this kind of sensor, not a
+  calibration:** rows (1.55 −0.45 −0.10), (−0.28 1.50 −0.22),
+  (−0.05 −0.55 1.60), each summing to 1 so grey stays grey. Calibrating it
+  needs a color chart under a known light (`color_matrix` in
+  `source_fpga.c`).
+- Settings change between frames: black level, gains and matrix are taken
+  over together at a frame start, so no frame mixes two settings.
+- **Verification:** `sim/isp_model.py` is a NumPy model of the pipeline;
+  `sim/test_isp.py` compares frames from the RTL with it byte for byte, for
+  the three formats, binning 1, 2 and 4, odd sizes and the statistics. On
+  the board (2026-12-20): `RGB8` and `Mono8` at 1280 × 720 and full
+  resolution, digital binning 2 and 4, sensor binning with the pipeline,
+  all frames complete, no FIFO overflow.
+- **Cost:** 3,790 ALMs (9 %), 28 DSP blocks, 617 kbit of block RAM for the
+  whole design; the pipeline's clock meets 96 MHz with 2.3 ns to spare.
+- **Limits:** full-resolution `RGB8` is 15 MB per frame; the board sends
+  about 44 MB/s, so it arrives at 2.9 fps instead of 4.7 (frames are
+  skipped whole, none are torn). `DigitalBinning` 2 brings the full field
+  of view as 1296 × 972 `RGB8` at the full 4.7 fps.
+
+### Binning: the full field of view at a higher frame rate
+
+At the 32 MHz pixel clock the sensor needs 213 ms for a full-resolution frame. The
+fix is to read fewer pixels in the sensor, not to scale frames down later:
+`BinningHorizontal` / `BinningVertical` (one setting: 1, 2 or 4) read the
+same field of view in 1/2 or 1/4 of the columns and rows. The output is
+still BayerGR8. `Width`, `Height` and the offsets count binned pixels, and
+`WidthMax` / `HeightMax` follow the factor; changing it selects the full
+field of view.
+
+| Mode (full field of view) | Image | Line, PIXCLKs | Frame rate |
+|---|---|---|---|
+| Binning 1 | 2592 × 1944 | 3494 | 4.68 fps |
+| Binning 2 | 1296 × 972 | 2850 | 11.4 fps |
+| Binning 2, `BinningSkipRows` | 1296 × 972 | 2158 | 15.1 fps |
+| Binning 4 | 648 × 484 | 3566 | 18.2 fps |
+| Binning 4, `BinningSkipRows` | 648 × 484 | 1490 | 43.6 fps |
+
+Measured on the board 2026-12-20 at 32 MHz: every rate within 0.5 % of the
+table, all frames complete. (At the earlier 25 MHz the rates were 3.66 to
+33.9 fps; with `--pixclk-mhz 48` they are 1.5 times those of the table.)
+
+- **Columns are always binned** (averaged in the sensor): it shortens the
+  row and costs nothing.
+- **Rows are binned or skipped.** Binning a row takes the sensor 346 more
+  PIXCLKs of horizontal blank per extra row, so binned rows are slow;
+  `BinningSkipRows` reads every second or fourth row pair instead. Faster,
+  with more aliasing and noise.
+- **Light:** the exposure cannot be longer than the frame, so a faster mode
+  needs more gain in the same light. The auto exposure may now go beyond
+  the analog maximum (15.75) with the sensor's digital gain, up to 63; the
+  red and blue gains use it too, so white balance holds at high gain.
+- **Window placement** (`mt9p001.c`): the mirrored binned readout needs
+  `Row_Start` = 4n + 2 at 2× (50) and 8n + 4 at 4× (44), and the 4× row
+  binning reads a few rows beyond the window. With all 486 rows the first
+  or the last row came out dark at every start, so binning 4 gives 484.
+- Test patterns are not scaled: with binning they show the top left part
+  of the pattern.
+
 ### Auto exposure
 
-camd adjusts exposure and gain so the frame mean (8-bit) sits at a target,
-110 by default (mid-grey on a monitor), measured on the frames in DDR:
+camd adjusts exposure and gain so the frame mean (8-bit, linear) sits at a
+target, 110 by default:
 
-- **Statistics:** 4096 2x2 cells on a grid over the latest frame, read from
-  uncached DDR in a few milliseconds. Mean and the fraction of cells with a
-  clipped pixel (≥ 250).
+- **Statistics:** from the FPGA, over every 2x2 cell of the frame (see
+  [Image pipeline in the FPGA](#image-pipeline-in-the-fpga)): the mean of
+  the unsaturated cells and the fraction that is saturated. (Until
+  2026-12-19 camd read 4096 cells of the frame in DDR.)
 - **Control:** the sensor is linear above its black level (10), so one step
   scales exposure × gain by (target − 10) / (mean − 10), at most 8× per step,
   with a ±8 % dead band. Exposure goes up first, to the frame time
-  (272 ms at full resolution); gain (noise) only after that, up to 15.75. A
+  (213 ms at full resolution); gain (noise) only after that, up to 63
+  (analog to 15.75, then digital). A
   frame with over 25 % clipped cells steps down at least 2×; a few clipped
   highlights, such as a lamp or a window, are normal at the right exposure.
 - **Sensor:** only shutter width and gain change, synchronized to a frame
@@ -472,13 +704,14 @@ ssh de10nano tail -f /tmp/camd.log   # camd: focus   2.41  (best   2.63)
   of the system (writer, test patterns, HDMI, GenICam, clients) is unchanged.
   Offsets count from the top left of the upright image. The two extra
   columns and rows add 2 PIXCLKs per line and 2 lines per frame
-  (3494 PIXCLKs, 3.66 fps at full resolution).
-- **White balance (grey world):** the sensor has a gain per CFA color
-  (R0x2B–R0x2E). camd sets red and blue relative to green so the unclipped
-  parts of the frame average to grey, in the same loop as the auto exposure
-  and with a ±4 % dead band (the gain steps are 1/8). On by default;
-  `--wb R,B` fixes the ratios. A scene dominated by one color (a red wall)
-  fools it.
+  (3494 PIXCLKs per line at full resolution).
+- **White balance:** the sensor has a gain per CFA color (R0x2B–R0x2E).
+  camd sets red and blue relative to green so that the cells the FPGA
+  counts as near neutral average to grey, in the same loop as the auto
+  exposure. On by default; `--wb R,B` fixes the ratios. The sensor's gains
+  move in steps of 1/8; the image pipeline's gains (1/256) supply the rest
+  for `RGB8` and `Mono8`, while `BayerGR8` stays the sensor's data. (Until
+  2026-12-19: grey world over the whole unclipped frame.)
 
 In the lab (white ceiling, room light) it settles in 3 steps:
 
@@ -506,6 +739,15 @@ cam_frame_writer ──DDR ring──► hdmi_preview ──► ADV7513 ──�
 - **Color** from each 2x2 GR/BG cell (no interpolation), or the raw values in
   grey with `camd --hdmi grey` (sharper for focusing), or the FPGA's color
   bars with `--hdmi bars` (checks the HDMI path alone).
+- **Mirror:** the preview shows the scene as the camera sees it, so someone
+  facing the camera sees their left hand on the right. `camd --hdmi-mirror`
+  (`CTRL` bit 4) exchanges left and right on the monitor only, like a
+  mirror; the GigE stream is unchanged. The viewer page has the same
+  switch for its own view.
+- **`RGB8` frames** are shown as they are: the image pipeline's output, with
+  its white balance, color matrix and gamma, so they bypass the display
+  curve below (`--hdmi grey` shows their green channel). A row is three
+  times the data: 8 pixels are 3 words in DDR.
 - **Display curve:** sensor values are linear in light, but a monitor
   expects sRGB-encoded values, so on a linear preview the shadows look
   black. A 256-entry LUT per channel in `hdmi_preview` (`CTRL` bit 3)
@@ -515,12 +757,26 @@ cam_frame_writer ──DDR ring──► hdmi_preview ──► ADV7513 ──�
   stream stays linear, as machine-vision software expects.
 - **Always live:** while no GigE client streams, camd keeps the sensor
   running with the current settings, so the monitor shows a live image. A
-  client's ROI and frame rate apply to the preview too.
+  client's ROI and frame rate apply to the preview too. Without a client
+  the frames are `RGB8`, so the monitor shows the image pipeline's output
+  whatever `PixelFormat` is set (not with `--hdmi grey` or `--focus`, which
+  show the sensor's own values). While a client streams, the monitor shows
+  that client's frames: there is one frame buffer, in one format.
 - camd configures the ADV7513 over I2C (bit-banged like the sensor's) with
   the register values of Terasic's HDMI_TX demo, and again whenever a
   monitor is plugged in.
+- **HDMI_TX_CLK leaves the FPGA inverted, from a DDR output cell**
+  (`de10_nano_top.vhd`). Data, DE and the syncs come from I/O-cell
+  registers at the pixel clock's rising edge; the ADV7513 samples at its
+  clock's rising edge. Sent through fabric routing, as at first, the clock
+  arrived about when the data changed: it worked in some builds, and in
+  one the color bars flickered and lost rows until the ADV7513's input
+  clock delay (register 0xBA) was set to +1.6 ns. Inverted and from an
+  I/O cell, the clock leaves half a period (6.7 ns) from the data in every
+  build.
 - The pixel clock comes from a fractional PLL (exactly 74.25 MHz). The
-  fetcher reads 2 sensor rows per 2 display lines (about 55 MB/s);
+  fetcher reads 2 frame rows per 2 display lines (about 55 MB/s, 166 MB/s
+  for `RGB8`);
   `hdmi_preview`'s `UNDERFLOWS` register counts row pairs that were late.
 
 #### Controlling the preview over ssh
@@ -567,14 +823,93 @@ ssh de10nano 'devmem 0xFF200114 32; sleep 1; devmem 0xFF200114 32; devmem 0xFF20
 
 `make run-camd HOST=de10nano` restarts camd with the defaults (color).
 
+### Live viewer
+
+`client/viewer.py` shows the live image in a web browser. It needs only
+Python 3.8 or later, on Windows or Linux:
+
+```text
+camd ──GVSP (UDP)──► viewer.py ──http://127.0.0.1:8018──► browser (viewer.html)
+  ▲ GVCP: ROI, frame rate,   reassembles frames,          demosaics BayerGR8,
+  └─ pattern, heartbeat ─────serves the latest one        display curve, PNG
+```
+
+With the board cabled to a Windows PC:
+
+1. **Network:** give the PC's Ethernet adapter an address in the board's
+   subnet. For a board at 192.168.10.2, in an administrator PowerShell
+   (`Get-NetAdapter` lists the adapter names):
+
+   ```powershell
+   New-NetIPAddress -InterfaceAlias "Ethernet" -IPAddress 192.168.10.1 -PrefixLength 24
+   ```
+
+2. **Board:** load the FPGA and start camd. From WSL the board is reachable
+   through Windows, so the usual targets work with its address:
+
+   ```bash
+   make load-fpga HOST=192.168.10.2
+   make run-camd HOST=192.168.10.2
+   ```
+
+3. **Viewer:** in a Windows terminal, straight from the WSL checkout (or
+   copy `gev.py`, `viewer.py` and `viewer.html` to one folder):
+
+   ```powershell
+   cd \\wsl.localhost\Ubuntu\home\<user>\...\cvsoc\18_gige_camera\client
+   python viewer.py                      # or: uv run --no-project viewer.py
+   ```
+
+   It searches every network interface for the camera, starts the stream and
+   opens the page. `--host <ip>` skips the search. On Linux it is
+   `python3 client/viewer.py`.
+
+The page sets the source (sensor or test pattern), binning, region, frame
+rate and pixel format. With `RGB8` it shows the FPGA pipeline's image as it
+comes, and offers the pipeline's settings (digital binning, color
+correction, sRGB gamma). With `BayerGR8` it demosaics in the page (bilinear,
+or one pixel per 2x2 cell), or shows the raw values in grey. It applies the same display curve as
+the HDMI preview, saves the view as a PNG, and shows the raw value under the
+pointer. For a fluid image pick binning 2 or 4 (see
+[Binning](#binning-the-full-field-of-view-at-a-higher-frame-rate)).
+
+Two corrections happen in the page only (`BayerGR8` and `Mono8` views), on the light values (above the
+black level, before the display curve); the stream itself is unchanged:
+
+- **Software white balance (grey world):** red and blue gains that make the
+  unclipped part of the image average to grey, followed over a few frames.
+  It removes what camd's sensor-gain balance leaves (its steps are 1/8).
+  "Hold" keeps the current correction, e.g. before a colored object fills
+  the view.
+- **Brightness:** a gain of ×0.5 to ×8.
+The counters tell network losses (incomplete and missing frames) from capture
+problems (`CaptureOverflows`, `CaptureBadFrames`).
+
+- **WSL2 itself cannot receive the stream** in the default NAT mode (see
+  [Viewing the image from another PC](#viewing-the-image-from-another-pc)),
+  which is why the viewer runs on Windows.
+- **Firewall:** Windows blocks incoming UDP for a program without a rule.
+  camd sends the stream from a fixed port and publishes it in the bootstrap
+  register `SCSP` (0x0D1C); the viewer sends one packet to that port, which
+  opens the way back, as Aravis does. A camd from before this change reports
+  0: then allow Python in the Windows firewall, or update camd.
+- **Speed:** one pure-Python thread reassembles the packets. On the
+  development PC it took 34,000 packets/s (full resolution at 10 fps from
+  `camd --sim`) without loss, about three times what the sensor delivers.
+- Without a board: `camd --sim -p 39561` and
+  `python3 client/viewer.py --host 127.0.0.1 --port 39561`.
+
 ### Open (M2)
 
 - **Focus:** better after a first turn by hand (focus measure 1.9 → 2.8),
   still soft; fine-tune with `camd --focus`.
-- **Faster PIXCLK:** the sensor PLL can reach ~96 MHz (14 fps full
-  resolution). Needs XCLKIN within the PLL's 6–27 MHz input range (25 MHz
-  is), the SDC tightened, the capture timing re-checked, and the slew sweep
-  repeated.
+- **Faster pixel clock:** limited by the flat cable, not by the FPGA or the
+  sensor (see [Sampling the pixel bus](#sampling-the-pixel-bus)). 48 MHz
+  works with about 1 ns to spare (`--pixclk-mhz 48`); more needs a shorter
+  or better cable, or series resistors at the sensor.
+- **Calibration time and drift:** 10 to 20 s at every start; no tracking
+  while streaming.
+- **Color matrix:** not calibrated for this sensor and lens.
 
 ---
 
@@ -586,11 +921,14 @@ ssh de10nano 'devmem 0xFF200114 32; sleep 1; devmem 0xFF200114 32; devmem 0xFF20
 ├── doc/
 │   ├── README.md            # this file
 │   └── adr/                 # architecture decision records
-├── hdl/                     # cam_frame_writer.vhd, d5m_capture.vhd, async_fifo.vhd,
-│                            # cam_pkg.vhd, hdmi_preview.vhd, de10_nano_top.vhd
+├── hdl/                     # cam_frame_writer.vhd, async_fifo.vhd, cam_pkg.vhd,
+│                            # hdmi_preview.vhd, de10_nano_top.vhd;
+│                            # cam_pix.vhd: d5m_sampler.vhd, cam_ddr_in.vhd,
+│                            # d5m_capture.vhd and the image pipeline (isp_*.vhd)
 ├── qsys/                    # hps_system.tcl, cam_frame_writer_hw.tcl, hdmi_preview_hw.tcl
 ├── quartus/                 # project/pin/timing TCL, Makefile (Quartus flow)
 ├── sim/                     # cocotb tests (run.py, test_cam_frame_writer.py,
+│                            # test_isp.py with its model isp_model.py,
 │                            # test_hdmi_preview.py)
 ├── software/
 │   ├── camd/                # GigE Vision camera daemon + GenICam XML
@@ -601,6 +939,8 @@ ssh de10nano 'devmem 0xFF200114 32; sleep 1; devmem 0xFF200114 32; devmem 0xFF20
 │   ├── test_camd.py         # camd protocol tests (make test)
 │   ├── verify_stream.py     # byte-exact stream check against a live camera
 │   ├── grab.py              # save one frame as PNG, print CFA channel means
+│   ├── viewer.py            # live viewer: GVSP receiver + local web server
+│   ├── viewer.html          # the viewer's page (demosaic, controls)
 │   ├── soak.py              # long streaming run: capture and network losses
 │   ├── arv-test.cfg         # Aravis acceptance configuration
 │   ├── test_spike.py        # M0 loopback self-test

@@ -103,6 +103,30 @@ int main(void)
         CHECK(awb_step(&s, &wr, &wb) == 0);             /* black: no change */
     }
 
+    /* A white wall (slightly warm: R 120, G 110, B 100) with a large red
+     * object: grey world would cut red hard to grey the average; the
+     * neutral cells keep the balance on the wall. */
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) {
+            int object = x >= W / 2;                    /* R 200, G 60, B 50 */
+            int g = object ? 60 : 110, r = object ? 200 : 120, b = object ? 50 : 100;
+
+            frame[y * W + x] = (uint8_t)((y % 2 == 0) ? (x % 2 == 0 ? g : r) : (x % 2 == 0 ? b : g));
+        }
+    ae_measure(frame, W, H, 0, &s);
+    CHECK(fabs(s.grey - 0.5) < 1e-9);
+    CHECK(fabs(s.grey_red - 120) < 1e-9 && fabs(s.red - 160) < 1e-9);
+    {
+        double wr = 1.0, wb = 1.0;
+
+        CHECK(awb_step(&s, &wr, &wb) == 1);
+        CHECK(fabs(wr - 100.0 / 110) < 1e-9 && fabs(wb - 100.0 / 90) < 1e-9);
+        s.grey = 0.01;                                  /* too few: grey world */
+        wr = wb = 1.0;
+        awb_step(&s, &wr, &wb);
+        CHECK(fabs(wr - 75.0 / 150) < 1e-9);
+    }
+
     /* Focus: a flat frame has none; a sharp edge more than a blurred one. */
     memset(frame, 100, sizeof(frame));
     CHECK(ae_focus(frame, W, H, 0) == 0.0);

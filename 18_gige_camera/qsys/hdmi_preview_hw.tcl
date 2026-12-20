@@ -81,6 +81,7 @@ set_interface_property frame ENABLED true
 add_interface_port   frame frame_addr   addr   Input 32
 add_interface_port   frame frame_width  width  Input 16
 add_interface_port   frame frame_height height Input 16
+add_interface_port   frame frame_format format Input 2
 add_interface_port   frame frame_valid  valid  Input 1
 
 # ── Conduit: ADV7513 ──────────────────────────────────────────────────────────

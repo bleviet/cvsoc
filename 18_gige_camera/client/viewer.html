@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cvsoc camera viewer</title>
+<style>
+  :root {
+    --bg: #15171a; --panel: #1e2125; --line: #33383f; --text: #e6e8eb;
+    --muted: #9aa1ab; --accent: #4c9dff; --warn: #ffb347; --bad: #ff6b6b; --good: #5fd38d;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: grid; grid-template-columns: 290px 1fr; grid-template-rows: auto 1fr;
+    background: var(--bg); color: var(--text);
+    font: 14px/1.4 system-ui, "Segoe UI", Roboto, sans-serif;
+  }
+  header {
+    grid-column: 1 / 3; display: flex; align-items: center; gap: 12px;
+    padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+  header h1 { font-size: 15px; font-weight: 600; margin: 0; }
+  header .where { color: var(--muted); }
+  #status { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+  #dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  aside {
+    overflow-y: auto; padding: 12px 14px; background: var(--panel);
+    border-right: 1px solid var(--line);
+  }
+  fieldset { border: 0; border-top: 1px solid var(--line); margin: 14px 0 0; padding: 10px 0 0; }
+  legend { padding: 0 6px 0 0; color: var(--muted); font-size: 12px;
+           text-transform: uppercase; letter-spacing: .05em; }
+  label { display: block; margin: 8px 0 3px; color: var(--muted); font-size: 12.5px; }
+  label.check { display: flex; align-items: center; gap: 7px; color: var(--text); font-size: 14px; }
+  input, select, button {
+    font: inherit; color: var(--text); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 5px; padding: 5px 8px;
+  }
+  input[type=number], input[type=range], select { width: 100%; }
+  input[type=range] { padding: 0; accent-color: var(--accent); }
+  input[type=checkbox] { width: 15px; height: 15px; accent-color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #06121f; font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .buttons { display: flex; gap: 8px; margin-top: 12px; }
+  .buttons button { flex: 1; }
+  dl { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; margin: 0; }
+  dt { color: var(--muted); }
+  dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  dd.bad { color: var(--bad); }
+  #message { margin-top: 10px; color: var(--warn); min-height: 1.4em; overflow-wrap: anywhere; }
+  main { position: relative; overflow: auto; display: flex; }
+  main.fit { overflow: hidden; align-items: center; justify-content: center; }
+  canvas { display: block; margin: auto; background: #000; }
+  main.fit canvas { max-width: 100%; max-height: 100%; object-fit: contain; }
+  main:not(.fit) canvas { image-rendering: pixelated; flex: none; }
+  #empty[hidden] { display: none; }    /* display: flex below would keep it visible */
+  #empty { position: absolute; inset: 0; display: flex; align-items: center;
+           justify-content: center; color: var(--muted); pointer-events: none; }
+  #probe { position: absolute; left: 10px; bottom: 10px; padding: 3px 8px; border-radius: 5px;
+           background: rgba(0, 0, 0, .65); font-variant-numeric: tabular-nums; pointer-events: none; }
+  #probe:empty { display: none; }
+  @media (max-width: 760px) {
+    body { grid-template-columns: 1fr; grid-template-rows: auto auto 1fr; }
+    header { grid-column: 1; }
+    aside { border-right: 0; border-bottom: 1px solid var(--line); max-height: 45vh; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="model">GigE Vision camera</h1>
+  <span class="where" id="where"></span>
+  <span id="status"><span id="dot"></span><span id="statusText">Connecting</span></span>
+</header>
+
+<aside>
+  <div class="buttons" style="margin-top:0">
+    <button id="startStop" class="primary">Start</button>
+    <button id="save">Save PNG</button>
+  </div>
+  <div id="message" role="status"></div>
+
+  <fieldset>
+    <legend>Image</legend>
+    <label for="source">Source</label>
+    <select id="source">
+      <option value="0">Sensor</option>
+      <option value="1">Test pattern: moving grey ramp</option>
+      <option value="2">Test pattern: color bars</option>
+    </select>
+    <label for="binning">Resolution of the full field of view</label>
+    <select id="binning">
+      <option value="1">Full resolution</option>
+      <option value="2">Binning 2: half size, faster</option>
+      <option value="4">Binning 4: quarter size, fastest</option>
+    </select>
+    <label class="check" style="margin-top:8px" title="Binning 2 or 4: skip rows instead of averaging them. Higher frame rate, more noise and aliasing."><input id="skipRows" type="checkbox"> Skip rows (faster, noisier)</label>
+    <label for="digitalBinning" title="RGB8 and Mono8: the FPGA averages blocks of pixels after demosaicing. Uses every pixel: less noise, no aliasing, at the frame rate of the larger image.">Binning in the image pipeline</label>
+    <select id="digitalBinning">
+      <option value="1">Off</option>
+      <option value="2">2 × 2 average</option>
+      <option value="4">4 × 4 average</option>
+    </select>
+    <label class="check" style="margin-top:8px"><input id="camColor" type="checkbox"> Color correction in the camera</label>
+    <label class="check"><input id="camGamma" type="checkbox"> sRGB curve in the camera</label>
+    <label for="roi">Region</label>
+    <select id="roi">
+      <option value="full">Full field of view</option>
+      <option value="1280x720">1280 × 720, centered</option>
+      <option value="640x480">640 × 480, centered</option>
+      <option value="custom">Custom</option>
+    </select>
+    <div class="row">
+      <div><label for="width">Width</label><input id="width" type="number" min="64" step="8"></div>
+      <div><label for="height">Height</label><input id="height" type="number" min="2" step="2"></div>
+      <div><label for="offsetX">Offset X</label><input id="offsetX" type="number" min="0" step="8"></div>
+      <div><label for="offsetY">Offset Y</label><input id="offsetY" type="number" min="0" step="2"></div>
+    </div>
+    <div class="row">
+      <div><label for="fps">Frames per second</label><input id="fps" type="number" min="1" step="any"></div>
+      <div><label for="format">Pixel format</label>
+        <select id="format">
+          <option value="35127316">RGB8 (camera's image pipeline)</option>
+          <option value="17301512">BayerGR8 (raw sensor)</option>
+          <option value="17301505">Mono8</option>
+        </select></div>
+    </div>
+    <label class="check" style="margin-top:10px"><input id="fpsMax" type="checkbox"> Fastest frame rate for the region</label>
+    <div class="buttons"><button id="apply">Apply</button></div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Display</legend>
+    <label for="view">Color</label>
+    <select id="view">
+      <option value="bilinear">Color, full resolution</option>
+      <option value="cells">Color, one pixel per 2×2 cell</option>
+      <option value="raw">Raw sensor values (grey)</option>
+    </select>
+    <label for="wb">White balance (software)</label>
+    <select id="wb">
+      <option value="off">Off (as the camera sends it)</option>
+      <option value="auto" selected>Automatic</option>
+      <option value="hold">Hold the current correction</option>
+    </select>
+    <label for="colorStrength">Color correction <span id="colorValue">100 %</span></label>
+    <input id="colorStrength" type="range" min="0" max="1.5" step="0.05" value="1">
+    <label for="brightness">Brightness <span id="brightnessValue">×1.0</span></label>
+    <input id="brightness" type="range" min="-1" max="3" step="0.1" value="0">
+    <label class="check" style="margin-top:10px"><input id="curve" type="checkbox" checked> Display curve (sRGB)</label>
+    <label class="check" style="margin-top:6px"><input id="fit" type="checkbox" checked> Fit to window</label>
+    <label class="check" style="margin-top:6px" title="Left and right exchanged, as in a mirror: for a camera that faces you. Only the view changes; saved images and the pointer's coordinates are the camera's."><input id="mirror" type="checkbox"> Mirror</label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Stream</legend>
+    <dl>
+      <dt>Frame</dt><dd id="sSize">–</dd>
+      <dt>Received</dt><dd id="sFps">–</dd>
+      <dt>Frames</dt><dd id="sFrames">0</dd>
+      <dt>Incomplete frames</dt><dd id="sIncomplete">0</dd>
+      <dt>Missing frames</dt><dd id="sMissing">0</dd>
+      <dt>Capture overflows</dt><dd id="sOverflows">0</dd>
+      <dt>Bad sensor frames</dt><dd id="sBad">0</dd>
+      <dt>Mean value</dt><dd id="sMean">–</dd>
+      <dt>White balance R, B</dt><dd id="sWb">–</dd>
+    </dl>
+  </fieldset>
+</aside>
+
+<main class="fit" id="stage">
+  <canvas id="canvas" width="16" height="9"></canvas>
+  <div id="empty">Waiting for the first frame</div>
+  <div id="probe"></div>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const BAYER_GR8 = 0x01080008, RGB8 = 0x02180014;
+const canvas = $("canvas"), ctx = canvas.getContext("2d");
+let state = null;            // last /api/state reply
+let last = null;             // {data, width, height, format}: the frame on screen
+let image = null;            // ImageData reused between frames of one size
+let formLoaded = false;
+let errorUntil = 0;          // keep an error message on screen until then
+
+// ── Display pipeline, as in a camera's image processor: black level, white
+// balance and brightness on linear light, demosaic, color correction, then
+// the sRGB curve a monitor expects (the HDMI preview uses the same curve).
+const BLACK = 10;
+const ONE = 4095;            // linear light is worked on in 12 bits
+const encode = v => v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+
+// Raw value -> linear light, 0..ONE: black level removed, times `gain`
+// (white balance x brightness), clipped so a clipped highlight stays white.
+function linearTable(gain) {
+  return Int32Array.from({length: 256}, (_, i) =>
+    Math.round(ONE * Math.min(1, Math.max(0, gain * (i - BLACK) / (255 - BLACK)))));
+}
+
+// Linear light -> display value: the sRGB curve, or a straight line.
+const CURVE = Uint8Array.from({length: ONE + 1}, (_, i) => Math.round(255 * encode(i / ONE)));
+const STRAIGHT = Uint8Array.from({length: ONE + 1}, (_, i) => Math.round(255 * i / ONE));
+
+// Color correction: the sensor's color filters overlap much more than the
+// sRGB primaries, so its colors look dull even when white is white. A 3x3
+// matrix on linear, white-balanced RGB undoes that; each row sums to 1, so
+// greys stay grey. These are typical values for a CMOS sensor of this kind,
+// not a calibration of this camera (that needs a color chart).
+const COLOR_MATRIX = [ 1.55, -0.45, -0.10,
+                      -0.28,  1.50, -0.22,
+                      -0.05, -0.55,  1.60];
+function colorMatrix(strength) {          // 0: none, 1: as above, in 1/1024
+  return Int32Array.from(COLOR_MATRIX, (v, i) =>
+    Math.round(1024 * ((i % 4 === 0 ? 1 : 0) + strength * (v - (i % 4 === 0 ? 1 : 0)))));
+}
+
+// The pipeline after demosaicing, for one pixel: returns 0xAABBGGRR.
+function shader(linR, linG, linB, m, curve) {
+  const [m0, m1, m2, m3, m4, m5, m6, m7, m8] = m;
+  const plain = m1 === 0 && m2 === 0 && m3 === 0 && m5 === 0 && m6 === 0 && m7 === 0;
+  if (plain)
+    return (r, g, b) => 0xFF000000 | curve[linB[b]] << 16 | curve[linG[g]] << 8 | curve[linR[r]];
+  return (r, g, b) => {
+    const R = linR[r], G = linG[g], B = linB[b];
+    let x = (m0 * R + m1 * G + m2 * B) >> 10;
+    let y = (m3 * R + m4 * G + m5 * B) >> 10;
+    let z = (m6 * R + m7 * G + m8 * B) >> 10;
+    x = x < 0 ? 0 : x > ONE ? ONE : x;
+    y = y < 0 ? 0 : y > ONE ? ONE : y;
+    z = z < 0 ? 0 : z > ONE ? ONE : z;
+    return 0xFF000000 | curve[z] << 16 | curve[y] << 8 | curve[x];
+  };
+}
+
+// Software white balance: red and blue gains that make grey things grey,
+// followed over a few frames. Cells that are nearly neutral with the current
+// gains (and neither dark nor clipped) are probably grey or white surfaces;
+// when enough of the image is, only they count, so a face or a colored
+// object does not pull the balance. Otherwise every unclipped cell counts
+// ("grey world"). The same method as camd's (ae.h).
+const wb = {r: 1, b: 1};
+function measureWb(src, w, h) {
+  const step = Math.max(1, Math.floor(Math.sqrt(w * h / 4 / 20000)));   // about 20 000 cells
+  let r = 0, g = 0, b = 0, nr = 0, ng = 0, nb = 0, cells = 0, neutral = 0;
+  for (let y = 0; y + 1 < h; y += 2 * step) {
+    for (let x = 0; x + 1 < w; x += 2 * step) {
+      const g1 = src[y * w + x], cr = src[y * w + x + 1];
+      const cb = src[(y + 1) * w + x], g2 = src[(y + 1) * w + x + 1];
+      cells++;
+      if (Math.max(g1, cr, cb, g2) >= 250) continue;            // clipped: color unknown
+      const sr = cr - BLACK, sb = cb - BLACK, sg = (g1 + g2) / 2 - BLACK;
+      r += sr; g += sg; b += sb;
+      const br = sr * wb.r, bb = sb * wb.b;
+      if (sg >= 16 && br * 1.3 >= sg && br <= sg * 1.3 && bb * 1.3 >= sg && bb <= sg * 1.3) {
+        nr += sr; ng += sg; nb += sb; neutral++;
+      }
+    }
+  }
+  if (neutral >= 0.05 * cells) { r = nr; g = ng; b = nb; }
+  if (r <= 0 || g <= 0 || b <= 0) return;
+  const clamp = v => Math.min(4, Math.max(0.25, v));
+  wb.r += 0.25 * (clamp(g / r) - wb.r);
+  wb.b += 0.25 * (clamp(g / b) - wb.b);
+}
+
+// ── Demosaicing. BayerGR8: even rows G R G R, odd rows B G B G. `px` turns
+// the raw r, g, b of a pixel into the display word.
+function bilinear(src, w, h, out, px) {
+  for (let y = 0; y < h; y++) {
+    const r0 = y * w;
+    const rm = (y > 0 ? y - 1 : y + 1) * w, rp = (y < h - 1 ? y + 1 : y - 1) * w;
+    const redRow = (y & 1) === 0;
+    for (let x = 0; x < w; x++) {
+      const xm = x > 0 ? x - 1 : x + 1, xp = x < w - 1 ? x + 1 : x - 1;
+      const c = src[r0 + x];
+      const side = (src[r0 + xm] + src[r0 + xp]) >> 1;
+      const updown = (src[rm + x] + src[rp + x]) >> 1;
+      let r, g, b;
+      if ((x & 1) === (redRow ? 0 : 1)) {            // a green pixel
+        g = c;
+        if (redRow) { r = side; b = updown; } else { b = side; r = updown; }
+      } else {
+        const cross = (src[r0 + xm] + src[r0 + xp] + src[rm + x] + src[rp + x]) >> 2;
+        const diag = (src[rm + xm] + src[rm + xp] + src[rp + xm] + src[rp + xp]) >> 2;
+        g = cross;
+        if (redRow) { r = c; b = diag; } else { b = c; r = diag; }
+      }
+      out[r0 + x] = px(r, g, b);
+    }
+  }
+}
+
+function cells(src, w, h, out, px) {
+  const ow = w >> 1, oh = h >> 1;
+  for (let y = 0; y < oh; y++) {
+    const top = 2 * y * w, bottom = top + w;
+    for (let x = 0; x < ow; x++)
+      out[y * ow + x] = px(src[top + 2 * x + 1], (src[top + 2 * x] + src[bottom + 2 * x + 1]) >> 1,
+                           src[bottom + 2 * x]);
+  }
+}
+
+function grey(src, w, h, out, px) {
+  for (let i = 0, n = w * h; i < n; i++) out[i] = px(src[i], src[i], src[i]);
+}
+
+// RGB8 comes finished from the camera's image pipeline: white balance,
+// color correction and the sRGB curve are already in it.
+function drawRgb(data, w, h) {
+  if (!image || image.width !== w || image.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+    image = ctx.createImageData(w, h);
+  }
+  const out = new Uint32Array(image.data.buffer);
+  for (let i = 0, j = 0, n = w * h; i < n; i++, j += 3)
+    out[i] = 0xFF000000 | data[j + 2] << 16 | data[j + 1] << 8 | data[j];
+  ctx.putImageData(image, 0, 0);
+  $("sWb").textContent = "in the camera";
+  $("empty").hidden = true;
+}
+
+function draw() {
+  if (!last) return;
+  const {data, width: w, height: h, format} = last;
+  if (format === RGB8) { drawRgb(data, w, h); return; }
+  const mode = format === BAYER_GR8 ? $("view").value : "raw";
+  const curve = $("curve").checked ? CURVE : STRAIGHT;
+  const gain = Math.pow(2, Number($("brightness").value));
+  const sensor = !state || state.config.test_pattern === 0;        // not a test pattern
+  const color = mode !== "raw" && sensor;
+  const balance = color && $("wb").value !== "off";
+  const px = shader(linearTable(gain * (balance ? wb.r : 1)), linearTable(gain),
+                    linearTable(gain * (balance ? wb.b : 1)),
+                    colorMatrix(color ? Number($("colorStrength").value) : 0), curve);
+  $("sWb").textContent = balance ? `${wb.r.toFixed(2)}, ${wb.b.toFixed(2)}` : "off";
+  const half = mode === "cells";
+  const ow = half ? w >> 1 : w, oh = half ? h >> 1 : h;
+  if (!image || image.width !== ow || image.height !== oh) {
+    canvas.width = ow;
+    canvas.height = oh;
+    image = ctx.createImageData(ow, oh);
+  }
+  const out = new Uint32Array(image.data.buffer);
+  (mode === "bilinear" ? bilinear : half ? cells : grey)(data, w, h, out, px);
+  ctx.putImageData(image, 0, 0);
+  $("empty").hidden = true;
+}
+
+function mean(data) {            // of a grid of about 60 000 pixels
+  const step = Math.max(1, Math.floor(data.length / 60000)) | 1;
+  let sum = 0, n = 0;
+  for (let i = 0; i < data.length; i += step) { sum += data[i]; n++; }
+  return sum / n;
+}
+
+async function frames() {
+  let seq = 0;
+  for (;;) {
+    try {
+      const r = await fetch(`/frame?after=${seq}`);
+      if (r.status === 200) {
+        const data = new Uint8Array(await r.arrayBuffer());
+        seq = Number(r.headers.get("X-Seq"));
+        last = {data, width: Number(r.headers.get("X-Width")),
+                height: Number(r.headers.get("X-Height")),
+                format: Number(r.headers.get("X-Pixel-Format"))};
+        if (data.length === last.width * last.height * (last.format === RGB8 ? 3 : 1)) {
+          if (last.format === BAYER_GR8 && $("wb").value === "auto" &&
+              state && state.config.test_pattern === 0)
+            measureWb(data, last.width, last.height);
+          draw();
+          $("sSize").textContent = `${last.width} × ${last.height}`;
+          $("sMean").textContent = mean(data).toFixed(1);
+        }
+      } else if (r.status !== 204) {
+        await sleep(500);
+      }
+    } catch (e) {
+      await sleep(1000);         // viewer.py is not running
+    }
+  }
+}
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// ── State and controls
+function show(s) {
+  state = s;
+  const c = s.config, st = s.stats;
+  $("model").textContent = `${s.camera.manufacturer} ${s.camera.model}`.trim();
+  $("where").textContent = `${s.camera.host}, serial ${s.camera.serial || "none"}`;
+  document.title = `${s.camera.model} viewer`;
+  const live = s.streaming && st.fps > 0;
+  $("dot").style.background = !s.online ? "var(--bad)" : live ? "var(--good)"
+                            : s.streaming ? "var(--warn)" : "var(--muted)";
+  $("statusText").textContent = !s.online ? "Camera not answering" : live ? "Live"
+                              : s.streaming ? "Waiting for frames" : "Stopped";
+  $("startStop").textContent = s.streaming ? "Stop" : "Start";
+  $("sFps").textContent = `${st.fps.toFixed(2)} fps`;
+  for (const [id, v] of [["sFrames", st.frames], ["sIncomplete", st.incomplete],
+                         ["sMissing", st.missing], ["sOverflows", st.overflows],
+                         ["sBad", st.bad_frames]]) {
+    $(id).textContent = v;
+    $(id).className = v > 0 && id !== "sFrames" ? "bad" : "";
+  }
+  if (s.error) {
+    $("message").textContent = `Not applied: ${s.error}.`;
+    errorUntil = Date.now() + 6000;
+  } else if (Date.now() > errorUntil) {
+    $("message").textContent = s.hint;
+  }
+  if (!formLoaded) { loadForm(c); formLoaded = true; }
+}
+
+function loadForm(c) {
+  $("width").value = c.width;   $("height").value = c.height;
+  $("offsetX").value = c.offset_x; $("offsetY").value = c.offset_y;
+  $("width").max = c.width_max; $("height").max = c.height_max;
+  $("binning").value = c.binning; $("skipRows").checked = c.skip_rows === 1;
+  $("skipRows").disabled = c.binning === 1;
+  $("digitalBinning").value = c.digital_binning;
+  $("camColor").checked = c.color_correction === 1; $("camGamma").checked = c.gamma_srgb === 1;
+  pipelineControls(c.pixel_format);
+  $("fps").value = c.fps; $("fps").max = c.fps_max;
+  $("fpsMax").checked = c.fps >= c.fps_max - 0.001;
+  $("fps").disabled = $("fpsMax").checked;
+  $("format").value = c.pixel_format;
+  $("source").value = c.test_pattern;
+  const centered = (w, h) => c.width === w && c.height === h &&
+      c.offset_x === ((c.width_max - w) >> 4 << 3) && c.offset_y === ((c.height_max - h) >> 2 << 1);
+  for (const o of $("roi").options)                 // presets larger than the image
+    if (o.value.includes("x")) o.hidden = Number(o.value.split("x")[0]) > c.width_max;
+  $("roi").value = c.width === c.width_max && c.height === c.height_max ? "full"
+                 : centered(1280, 720) ? "1280x720" : centered(640, 480) ? "640x480" : "custom";
+}
+
+function pickRegion() {
+  const c = state.config, v = $("roi").value;
+  if (v === "custom") return;
+  let [w, h] = v === "full" ? [c.width_max, c.height_max] : v.split("x").map(Number);
+  w = Math.min(w, c.width_max); h = Math.min(h, c.height_max);
+  $("width").value = w; $("height").value = h;
+  $("offsetX").value = (c.width_max - w) >> 4 << 3;         // centered, multiple of 8
+  $("offsetY").value = (c.height_max - h) >> 2 << 1;        // centered, even
+}
+
+async function post(path, body) {
+  for (const b of document.querySelectorAll("aside button")) b.disabled = true;
+  try {
+    const r = await fetch(path, {method: "POST", body: JSON.stringify(body || {})});
+    const s = await r.json();
+    if (s.camera) { show(s); loadForm(s.config); }
+  } catch (e) {
+    $("message").textContent = "viewer.py does not answer. Is it still running?";
+  } finally {
+    for (const b of document.querySelectorAll("aside button")) b.disabled = false;
+  }
+}
+
+$("startStop").onclick = () => post(state && state.streaming ? "/api/stop" : "/api/start");
+$("apply").onclick = () => post("/api/config", {
+  width: Number($("width").value), height: Number($("height").value),
+  offset_x: Number($("offsetX").value), offset_y: Number($("offsetY").value),
+  pixel_format: Number($("format").value), test_pattern: Number($("source").value),
+  binning: Number($("binning").value), skip_rows: $("skipRows").checked ? 1 : 0,
+  digital_binning: Number($("digitalBinning").value),
+  color_correction: $("camColor").checked ? 1 : 0, gamma_srgb: $("camGamma").checked ? 1 : 0,
+  fps: $("fpsMax").checked ? 0 : Number($("fps").value) || 0,
+});
+$("roi").onchange = pickRegion;
+for (const id of ["width", "height", "offsetX", "offsetY"])
+  $(id).oninput = () => { $("roi").value = "custom"; };
+$("fpsMax").onchange = () => { $("fps").disabled = $("fpsMax").checked; };
+$("binning").onchange = () => { $("skipRows").disabled = $("binning").value === "1"; };
+// The camera's pipeline settings apply to RGB8 and Mono8 only.
+function pipelineControls(format) {
+  const raw = Number(format) === BAYER_GR8;
+  for (const id of ["digitalBinning", "camColor", "camGamma"]) $(id).disabled = raw;
+  if (raw) $("digitalBinning").value = "1";
+}
+$("format").onchange = () => pipelineControls($("format").value);
+$("view").onchange = $("curve").onchange = $("wb").onchange = draw;
+$("colorStrength").oninput = () => {
+  $("colorValue").textContent = Math.round(100 * Number($("colorStrength").value)) + " %";
+  draw();
+};
+$("brightness").oninput = () => {
+  $("brightnessValue").textContent = "×" + Math.pow(2, Number($("brightness").value)).toFixed(1);
+  draw();
+};
+$("fit").onchange = () => $("stage").classList.toggle("fit", $("fit").checked);
+
+$("save").onclick = () => {
+  if (!last) return;
+  canvas.toBlob(blob => {
+    const a = document.createElement("a");
+    const t = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
+    a.href = URL.createObjectURL(blob);
+    a.download = `camera-${t}.png`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }, "image/png");
+};
+
+// Raw value under the pointer, with its color filter.
+canvas.onmousemove = e => {
+  if (!last) return;
+  const box = canvas.getBoundingClientRect();
+  const scale = Math.min(box.width / canvas.width, box.height / canvas.height);
+  const left = box.left + (box.width - canvas.width * scale) / 2;
+  const top = box.top + (box.height - canvas.height * scale) / 2;
+  const k = last.width / canvas.width;                       // 2 in the 2×2 cell view
+  const across = $("mirror").checked ? left + canvas.width * scale - e.clientX : e.clientX - left;
+  const x = Math.floor(across / scale * k), y = Math.floor((e.clientY - top) / scale * k);
+  if (x < 0 || y < 0 || x >= last.width || y >= last.height) { $("probe").textContent = ""; return; }
+  const cfa = last.format !== BAYER_GR8 ? "" : " " + ["G", "R", "B", "G"][(y & 1) * 2 + (x & 1)];
+  $("probe").textContent = `x ${x}  y ${y}  value ${last.data[y * last.width + x]}${cfa}`;
+};
+canvas.onmouseleave = () => { $("probe").textContent = ""; };
+
+$("mirror").checked = localStorage.getItem("mirror") === "1";
+$("mirror").onchange = () => {
+  canvas.style.transform = $("mirror").checked ? "scaleX(-1)" : "";
+  localStorage.setItem("mirror", $("mirror").checked ? "1" : "0");
+};
+$("mirror").onchange();
+
+async function poll() {
+  for (;;) {
+    try {
+      show(await (await fetch("/api/state")).json());
+    } catch (e) {
+      $("dot").style.background = "var(--bad)";
+      $("statusText").textContent = "viewer.py not running";
+    }
+    await sleep(1000);
+  }
+}
+
+poll();
+frames();
+</script>
+</body>
+</html>

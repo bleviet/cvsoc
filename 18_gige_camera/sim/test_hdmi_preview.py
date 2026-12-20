@@ -19,7 +19,8 @@ H_ACTIVE, H_FP, H_SYNC, H_BP = 64, 4, 4, 8
 V_ACTIVE, V_FP, V_SYNC, V_BP = 8, 1, 1, 2
 
 ID, CTRL, STATUS, SRC_X, SRC_Y, FRAMES, UNDERFLOWS, I2C, LUT = range(9)
-SHOW, GREY, BARS, MAP = 1, 2, 4, 8
+SHOW, GREY, BARS, MAP, MIRROR = 1, 2, 4, 8, 16
+RGB8 = 1                                  # frame_format (cam_pkg FMT_RGB8)
 
 BASE = 0x3C000000
 
@@ -101,8 +102,9 @@ def frame_bytes(w, h):
     return bytes((x * 7 + y * 31 + (x * y) % 13) & 0xFF for y in range(h) for x in range(w))
 
 
-def model(data, w, h, src_x, src_y, mode, lut=None):
-    """Expected (R, G, B) of every active pixel, row by row."""
+def model(data, w, h, src_x, src_y, mode, lut=None, rgb8=False):
+    """Expected (R, G, B) of every active pixel, row by row. With rgb8 the
+    frame is three bytes per pixel and bypasses the LUT."""
     def px(x, y):
         return data[y * w + x] if 0 <= x < w and 0 <= y < h else 0
 
@@ -119,7 +121,13 @@ def model(data, w, h, src_x, src_y, mode, lut=None):
             if not mode & SHOW:
                 row.append((0, 0, 0))
                 continue
-            x = src_x + c
+            x = src_x + (H_ACTIVE - 1 - c if mode & MIRROR else c)
+            if rgb8:
+                y = src_y + r
+                rgb = (tuple(data[3 * (y * w + x) + k] for k in range(3))
+                       if 0 <= x < w and 0 <= y < h else (0, 0, 0))
+                row.append((rgb[1],) * 3 if mode & GREY else rgb)
+                continue
             if mode & GREY:
                 v = px(x, ya + (r & 1))
                 rgb = (v, v, v)
@@ -155,7 +163,7 @@ async def capture_frame(dut):
     return rows
 
 
-async def setup(dut, w, h, **mem_args):
+async def setup(dut, w, h, fmt=0, **mem_args):
     cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
     cocotb.start_soon(Clock(dut.pclk, 13.468, unit="ns").start())     # 74.25 MHz
     dut.reset_n.value = 0
@@ -163,11 +171,12 @@ async def setup(dut, w, h, **mem_args):
     dut.hdmi_scl_in.value = 1
     dut.hdmi_sda_in.value = 1
     mem = ReadMemory(dut, **mem_args)
-    data = frame_bytes(w, h)
+    data = frame_bytes(3 * w if fmt == RGB8 else w, h)
     mem.load(BASE, data)
     dut.frame_addr.value = BASE
     dut.frame_width.value = w
     dut.frame_height.value = h
+    dut.frame_format.value = fmt
     dut.frame_valid.value = 1
     csr = Csr(dut)
     await ClockCycles(dut.clk, 3)
@@ -176,13 +185,13 @@ async def setup(dut, w, h, **mem_args):
     return mem, csr, data
 
 
-async def check(dut, csr, data, w, h, src_x, src_y, mode, lut=None):
+async def check(dut, csr, data, w, h, src_x, src_y, mode, lut=None, rgb8=False):
     await csr.write(SRC_X, src_x)
     await csr.write(SRC_Y, src_y)
     await csr.write(CTRL, mode)
     await capture_frame(dut)                 # settles the new settings
     got = await capture_frame(dut)
-    want = model(data, w, h, src_x, src_y, mode, lut)
+    want = model(data, w, h, src_x, src_y, mode, lut, rgb8)
     for r in range(V_ACTIVE):
         assert got[r] == want[r], f"row {r} mode {mode} src ({src_x},{src_y})"
 
@@ -241,6 +250,50 @@ async def test_lut_maps_frame_not_bars(dut):
     await check(dut, csr, data, w, h, 0, 0, SHOW | GREY | MAP, lut)
     await check(dut, csr, data, w, h, 0, 0, BARS | MAP)
     await check(dut, csr, data, w, h, 0, 0, MAP)                  # black, not lut[0]
+
+
+@cocotb.test()
+async def test_rgb8_frame(dut):
+    """Three bytes per pixel, shown as they are: not through the LUT."""
+    w, h = 128, 20
+    mem, csr, data = await setup(dut, w, h, fmt=RGB8, stall=0.0, latency=(1, 3))
+    lut = [255 - v for v in range(256)]
+    for v in range(256):
+        await csr.write(LUT, v << 8 | lut[v])
+    await check(dut, csr, data, w, h, 32, 6, SHOW | MAP, rgb8=True)
+    await check(dut, csr, data, w, h, 0, 0, SHOW | GREY, rgb8=True)
+    assert await csr.read(UNDERFLOWS) == 0
+    for addr, count in mem.bursts:
+        assert addr // 128 == (addr + 8 * count - 1) // 128, (hex(addr), count)
+
+
+@cocotb.test()
+async def test_rgb8_window_larger_than_frame(dut):
+    w, h = 32, 4
+    mem, csr, data = await setup(dut, w, h, fmt=RGB8, stall=0.0, latency=(1, 3))
+    await check(dut, csr, data, w, h, -16, -2, SHOW, rgb8=True)
+    for addr, count in mem.bursts:
+        assert BASE <= addr and addr + 8 * count <= BASE + 3 * w * h, (hex(addr), count)
+
+
+@cocotb.test()
+async def test_mirror(dut):
+    """Left and right exchanged: Bayer in color and grey; the bars stay."""
+    w, h = 128, 20
+    _, csr, data = await setup(dut, w, h)
+    await check(dut, csr, data, w, h, 32, 6, SHOW | MIRROR)
+    await check(dut, csr, data, w, h, 32, 6, SHOW | GREY | MIRROR)
+    await check(dut, csr, data, w, h, 0, 0, BARS | MIRROR)
+    assert await csr.read(CTRL) == BARS | MIRROR
+
+
+@cocotb.test()
+async def test_mirror_rgb8(dut):
+    w, h = 128, 20
+    _, csr, data = await setup(dut, w, h, fmt=RGB8, stall=0.0, latency=(1, 3))
+    await check(dut, csr, data, w, h, 32, 6, SHOW | MIRROR, rgb8=True)
+    await check(dut, csr, data, w, h, -16, -2, SHOW | MIRROR, rgb8=True)
+    assert await csr.read(UNDERFLOWS) == 0
 
 
 @cocotb.test()

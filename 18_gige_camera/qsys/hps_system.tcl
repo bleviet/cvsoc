@@ -105,6 +105,24 @@ set_instance_parameter_value clk_0 resetSynchronousEdges {NONE}
 add_instance cam cam_frame_writer
 set_instance_parameter_value cam SENSOR_WIDTH {2592}
 
+# ── Sensor clocks ─────────────────────────────────────────────────────────
+# outclk0: 96 MHz, samples the sensor's pixel bus on both edges, in the I/O
+#          cells (d5m_sampler). camd moves its phase through the dynamic
+#          phase shift port (1/8 of a VCO period, 130 ps, per step).
+# outclk1: 24 MHz, the sensor's XCLKIN. The sensor's PLL multiplies it, so
+#          its pixel clock keeps a constant phase to the sampling clocks.
+# outclk2: 96 MHz for the pixel pipeline (cam_pix). Its phase stays, so it
+#          is a clock of its own although outclk0 has the same frequency.
+add_instance cam_pll altera_pll
+set_instance_parameter_value cam_pll gui_reference_clock_frequency {50.0}
+set_instance_parameter_value cam_pll gui_pll_mode {Integer-N PLL}
+set_instance_parameter_value cam_pll gui_number_of_clocks {3}
+set_instance_parameter_value cam_pll gui_output_clock_frequency0 {96.0}
+set_instance_parameter_value cam_pll gui_output_clock_frequency1 {24.0}
+set_instance_parameter_value cam_pll gui_output_clock_frequency2 {96.0}
+set_instance_parameter_value cam_pll gui_use_locked {true}
+set_instance_parameter_value cam_pll gui_en_dps_ports {true}
+
 # ── HDMI preview and its pixel clock ──────────────────────────────────────
 # 720p60 needs 74.25 MHz = 50 MHz x 1.485, so the PLL runs fractional-N.
 add_instance video_pll altera_pll
@@ -123,11 +141,16 @@ add_connection clk_0.clk       hps_0.f2h_axi_clock
 add_connection clk_0.clk       video_pll.refclk
 add_connection clk_0.clk       hdmi.clk
 add_connection video_pll.outclk0 hdmi.pclk
+add_connection clk_0.clk       cam_pll.refclk
+add_connection cam_pll.outclk0 cam.sample_clk
+add_connection cam_pll.outclk2 cam.pix_clk
+add_connection cam_pll.outclk1 cam.xclk
 
 # ── Reset connections ──────────────────────────────────────────────────────
 add_connection hps_0.h2f_reset cam.reset
 add_connection hps_0.h2f_reset hdmi.reset
 add_connection clk_0.clk_reset video_pll.reset
+add_connection clk_0.clk_reset cam_pll.reset
 
 # ── LW bridge: camera CSRs at 0xFF200000 ───────────────────────────────────
 add_connection hps_0.h2f_lw_axi_master cam.avs
@@ -159,6 +182,15 @@ set_interface_property d5m EXPORT_OF cam.d5m
 
 add_interface hdmi conduit end
 set_interface_property hdmi EXPORT_OF hdmi.hdmi
+
+# cam_pll's dynamic phase shift port and the writer's controls for it meet in
+# de10_nano_top (the PLL's conduits carry one signal each).
+add_interface cam_phase conduit end
+set_interface_property cam_phase EXPORT_OF cam.pll
+foreach port {phase_en updn cntsel phase_done scanclk locked} {
+  add_interface pll_$port conduit end
+  set_interface_property pll_$port EXPORT_OF cam_pll.$port
+}
 
 save_system hps_system.qsys
 puts "hps_system.qsys saved successfully"

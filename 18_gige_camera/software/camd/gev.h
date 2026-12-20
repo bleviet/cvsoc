@@ -132,5 +132,6 @@
 /* ── PFNC pixel formats ───────────────────────────────────────────────────── */
 #define PFNC_MONO8              0x01080001u
 #define PFNC_BAYER_GR8          0x01080008u
+#define PFNC_RGB8               0x02180014u
 
 #endif /* GEV_H */

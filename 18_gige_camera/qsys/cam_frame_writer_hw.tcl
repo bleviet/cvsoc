@@ -28,7 +28,17 @@ add_fileset          QUARTUS_SYNTH QUARTUS_SYNTH "" ""
 set_fileset_property QUARTUS_SYNTH TOP_LEVEL    cam_frame_writer
 add_fileset_file     cam_pkg.vhd          VHDL PATH ../hdl/cam_pkg.vhd
 add_fileset_file     async_fifo.vhd       VHDL PATH ../hdl/async_fifo.vhd
+add_fileset_file     isp_ram.vhd          VHDL PATH ../hdl/isp_ram.vhd
+add_fileset_file     cam_ddr_in.vhd       VHDL PATH ../hdl/cam_ddr_in.vhd
+add_fileset_file     d5m_sampler.vhd      VHDL PATH ../hdl/d5m_sampler.vhd
 add_fileset_file     d5m_capture.vhd      VHDL PATH ../hdl/d5m_capture.vhd
+add_fileset_file     isp_window.vhd       VHDL PATH ../hdl/isp_window.vhd
+add_fileset_file     isp_demosaic.vhd     VHDL PATH ../hdl/isp_demosaic.vhd
+add_fileset_file     isp_ccm.vhd          VHDL PATH ../hdl/isp_ccm.vhd
+add_fileset_file     isp_bin.vhd          VHDL PATH ../hdl/isp_bin.vhd
+add_fileset_file     isp_stats.vhd        VHDL PATH ../hdl/isp_stats.vhd
+add_fileset_file     isp_pack.vhd         VHDL PATH ../hdl/isp_pack.vhd
+add_fileset_file     cam_pix.vhd          VHDL PATH ../hdl/cam_pix.vhd
 add_fileset_file     cam_frame_writer.vhd VHDL PATH ../hdl/cam_frame_writer.vhd TOP_LEVEL_FILE
 
 # ── Parameters ────────────────────────────────────────────────────────────────
@@ -56,7 +66,7 @@ set_interface_property avs readWaitTime           0
 set_interface_property avs writeWaitTime          0
 set_interface_property avs ENABLED                true
 
-add_interface_port   avs avs_address   address   Input  5
+add_interface_port   avs avs_address   address   Input  6
 add_interface_port   avs avs_read      read      Input  1
 add_interface_port   avs avs_readdata  readdata  Output 32
 add_interface_port   avs avs_write     write     Input  1
@@ -82,6 +92,29 @@ add_interface_port   avm avm_waitrequest        waitrequest        Input  1
 add_interface_port   avm avm_writeresponsevalid writeresponsevalid Input  1
 add_interface_port   avm avm_response           response           Input  2
 
+# ── Pixel domain clocks, from cam_pll ─────────────────────────────────────────
+add_interface        pix_clk clock end
+set_interface_property pix_clk ENABLED true
+add_interface_port   pix_clk pix_clk clk Input 1
+
+add_interface        sample_clk clock end
+set_interface_property sample_clk ENABLED true
+add_interface_port   sample_clk sample_clk clk Input 1
+
+add_interface        xclk clock end
+set_interface_property xclk ENABLED true
+add_interface_port   xclk xclk_in clk Input 1
+
+# ── Conduit: cam_pll's dynamic phase shift port (wired in de10_nano_top) ──────
+add_interface        pll conduit end
+set_interface_property pll associatedClock clk
+set_interface_property pll ENABLED true
+add_interface_port   pll pll_phase_en   phase_en   Output 1
+add_interface_port   pll pll_updn       updn       Output 1
+add_interface_port   pll pll_cntsel     cntsel     Output 5
+add_interface_port   pll pll_phase_done phase_done Input  1
+add_interface_port   pll pll_locked     locked     Input  1
+
 # ── Conduit: TRDB-D5M on GPIO header JP1 ──────────────────────────────────────
 add_interface        d5m conduit end
 set_interface_property d5m ENABLED true
@@ -105,4 +138,5 @@ set_interface_property frame ENABLED true
 add_interface_port   frame frame_addr   addr   Output 32
 add_interface_port   frame frame_width  width  Output 16
 add_interface_port   frame frame_height height Output 16
+add_interface_port   frame frame_format format Output 2
 add_interface_port   frame frame_valid  valid  Output 1

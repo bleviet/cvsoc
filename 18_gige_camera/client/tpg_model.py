@@ -24,6 +24,19 @@ def pixel(pattern, pixel_format, x, y, n, sensor_width):
     return 0
 
 
+def frame_rgb(pattern, width, height, offset_x, n, sensor_width):
+    """An RGB8 frame (camd --sim only): the bar's colour, or the ramp's grey."""
+    row = bytearray()
+    for x in range(offset_x, offset_x + width):
+        if pattern == COLOR_BAR:
+            row += bytes(COLOR_BARS[x * 8 // sensor_width])
+        elif pattern == GREY_HRAMP_MOVING:
+            row += bytes([(x + n) & 0xFF]) * 3
+        else:
+            row += bytes(3)
+    return bytes(row) * height
+
+
 def frame(pattern, pixel_format, width, height, offset_x, offset_y, n, sensor_width):
     """Frame `n` of the pattern as bytes, row-major."""
     return bytes(pixel(pattern, pixel_format, x + offset_x, y + offset_y, n, sensor_width)

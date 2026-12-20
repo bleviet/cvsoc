@@ -8,9 +8,14 @@
  * bounded so a saturated or black frame converges in a few steps. Exposure is
  * raised first, up to the frame time; gain (noise) only after that.
  *
- * Auto white balance ("grey world") uses the same statistics: it sets the red
- * and blue gains, relative to green, so the unclipped parts of the frame
- * average to grey. Scenes dominated by one color fool it.
+ * Auto white balance uses the same statistics: it sets the red and blue
+ * gains, relative to green, so that grey things come out grey. The frame it
+ * measures was taken with the current gains, so cells that are nearly
+ * neutral in it (red and blue within AWB_GREY_RANGE of green, and not dark)
+ * are probably grey or white surfaces: when enough of the frame is, only
+ * those cells count, and a face or a colored object in view no longer
+ * pulls the balance. Otherwise, e.g. at start, all unclipped cells count
+ * ("grey world"), which a scene dominated by one color fools.
  *
  * Pure functions, unit-tested on the host (test_ae.c); source_fpga.c runs
  * them on the latest frame in DDR.
@@ -23,6 +28,9 @@
 #define AE_TARGET_DEFAULT   110.0       /* 8-bit mean: mid-grey on a monitor */
 #define AE_BLACK_LEVEL      10.0        /* 8-bit black (MT9P001 Row_Black_Target 168 / 16) */
 #define AE_CLIP_LEVEL       250         /* a 2x2 cell with a value at or above is clipped */
+#define AWB_GREY_RANGE      1.3         /* near neutral: R/G and B/G within 1/1.3 .. 1.3 */
+#define AWB_GREY_SIGNAL     16.0        /* ... and green this far above black */
+#define AWB_GREY_FRACTION   0.05        /* of the cells, for the neutral ones to decide */
 
 struct ae_stats {
     double mean;                        /* mean of all sampled pixels, 0..255 */
@@ -30,6 +38,8 @@ struct ae_stats {
     uint32_t cells;                     /* 2x2 cells sampled */
     /* Means of the BayerGR8 channels over the unclipped cells (0: none). */
     double green, red, blue;
+    /* The same over the nearly neutral cells, and their share of all cells. */
+    double grey_green, grey_red, grey_blue, grey;
 };
 
 struct ae_limits {

@@ -20,7 +20,8 @@ struct frame_source {
      * 0: next() blocks until the hardware has produced a frame.
      */
     int paced;
-    /* Return width*height bytes for frame `frame_no`, or NULL on error. */
+    /* Return the image (cam_payload_size bytes) for frame `frame_no`, or
+     * NULL on error. */
     const uint8_t *(*next)(struct frame_source *src, const struct image_cfg *img,
                            uint32_t frame_no);
     /* Optional: acquisition stopped (e.g. stop the hardware writer). */
@@ -39,6 +40,7 @@ struct frame_source {
     void (*counters)(struct frame_source *src, uint32_t *overflows, uint32_t *bad_frames);
     void (*close)(struct frame_source *src);
     int has_sensor;                     /* TestPattern Off shows a real image */
+    int rgb_needs_sensor;               /* no RGB8 test patterns */
     void *priv;
 };
 
@@ -46,6 +48,8 @@ struct frame_source {
  * features. With auto_exposure, exposure_us and gain are only the start
  * values (see ae.h). */
 struct sensor_opts {
+    double pixclk_hz;                   /* sensor pixel clock; 0: the default */
+    int    dout_slew;                   /* sensor DOUT slew rate 0..7; -1: default */
     double exposure_us;
     double gain;
     int    auto_exposure;
@@ -55,15 +59,17 @@ struct sensor_opts {
     int    focus;                       /* log a focus measure once a second */
     unsigned hdmi_mode;                 /* hdmi_preview CTRL bits: 2 grey, 4 bars */
     int    hdmi_linear;                 /* no display curve (raw linear values) */
+    int    hdmi_mirror;                 /* left and right exchanged on the monitor */
 };
 
 struct frame_source *source_sim_open(uint32_t sensor_width, uint32_t sensor_height);
 struct frame_source *source_fpga_open(uint32_t sensor_width, uint32_t sensor_height,
                                       uint32_t fb_base, uint32_t fb_size,
                                       const struct sensor_opts *opts);
-/* Bring-up check of the D5M data lines with the sensor's color-field test
- * pattern (camd --sensor-test). Returns 0 if every line works. */
-int source_fpga_sensor_test(void);
+/* Bring-up check of the D5M pixel bus with the sensor's test patterns (camd
+ * --sensor-test): the sampling phase margin, then every data line. Returns 0
+ * if all is well. dout_slew < 0: the default. */
+int source_fpga_sensor_test(double pixclk_hz, int dout_slew);
 /* Bring-up: read ("0x49") or write ("0x49=0x00a8") sensor registers in
  * order, then print the capture statistics (camd --sensor-reg). */
 int source_fpga_sensor_regs(char **specs, int n);
@@ -80,7 +86,11 @@ int source_fpga_sensor_regs(char **specs, int n);
  *                             x * 8 / sensor_width. BayerGR8 emits the CFA
  *                             sample (row even: G R, row odd: B G); Mono8
  *                             emits Y = (77 R + 150 G + 29 B) >> 8.
+ *
+ * RGB8 (sim source only) uses tpg_rgb: the bar's colour, or the ramp's grey
+ * in all three channels.
  */
+void tpg_rgb(uint32_t pattern, uint32_t x, uint32_t n, uint32_t sensor_width, uint8_t rgb[3]);
 uint8_t tpg_pixel(uint32_t pattern, uint32_t pixel_format, uint32_t x, uint32_t y,
                   uint32_t n, uint32_t sensor_width);
 

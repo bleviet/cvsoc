@@ -29,6 +29,8 @@ PATTERN, FORMAT, FRAME_INTERVAL, BUF_BASE, BUF_STRIDE, BUF_COUNT = range(8, 14)
 SENSOR_WIDTH_REG, FRAME_CYCLES = 14, 15
 SENSOR_CTRL, I2C, CAP_FRAMES, CAP_SIZE, CAP_LINE_PERIOD, CAP_BITS = range(16, 22)
 CAP_FLAGS, CAP_OVERFLOWS, FRAME_PERIOD, BAD_FRAMES = range(22, 26)
+SAMPLE_TAPS0, SAMPLE_TAPS1 = 61, 62
+CLK_DIV = 43
 
 SENSOR_RESET_N, SENSOR_XCLK, SENSOR_TRIGGER, SENSOR_CAPTURE = 1, 2, 4, 8
 SENSOR_TRIM = 16
@@ -123,20 +125,38 @@ class Csr:
 class D5M:
     """The TRDB-D5M parallel bus: PIXCLK, FRAME_VALID, LINE_VALID, DOUT[11:0].
 
-    Outputs change on the falling edge of PIXCLK (the sensor's
-    Invert_Pixel_Clock mode), half a period before the DUT samples them.
+    The DUT samples the bus with both edges of sample_clk, which has twice
+    the frequency of its pixel clock (pix_clk) and here a fixed phase to it.
+    The model changes its outputs on the falling edge of pix_clk, away from
+    the edges of sample_clk, as it is once camd has calibrated the sampling.
+    Vertical blanking must cover the ISP's two flush lines and the trailer
+    (2 * width + about 100 clocks); the sensor's minimum is 9 lines.
     `pixel(x, y, n)` gives the 12-bit value of pixel (x, y) in frame n.
     """
 
-    def __init__(self, dut, period_ns=40, hblank=24, vblank=60):
+    def __init__(self, dut, period_ns=40, hblank=24, vblank=400):
         self.dut = dut
         self.hblank = hblank
         self.vblank = vblank
         self.frames_sent = 0
+        self.hold = 1             # pix_clk cycles per pixel (CLK_DIV)
+        self.pixel_ps = None      # or: the pixel period, a multiple of sample_clk's
+        self.sample_ps = round(period_ns * 500)
         dut.d5m_d.value = 0
         dut.d5m_fval.value = 0
         dut.d5m_lval.value = 0
-        cocotb.start_soon(Clock(dut.d5m_pixclk, period_ns, unit="ns").start())
+        dut.d5m_pixclk.value = 0
+        cocotb.start_soon(Clock(dut.pix_clk, period_ns, unit="ns").start())
+
+        async def sample_clock(clock, delay_ps):
+            await Timer(delay_ps, unit="ps")
+            await Clock(clock, period_ns / 2, unit="ns").start()
+        # sample_clk: here twice pix_clk's frequency, so that with the reset
+        # CLK_DIV (2 cycles per pixel) the pipeline gets a pixel in every
+        # cycle of pix_clk, which is more than the board asks of it (both
+        # clocks are 96 MHz there, a pixel lasts 2 to 4 cycles). Its edges
+        # come 0.17 of a pixel period after the bus changes.
+        cocotb.start_soon(sample_clock(dut.sample_clk, round(period_ns * 170)))
 
     @staticmethod
     def pixel(x, y, n):
@@ -146,22 +166,30 @@ class D5M:
         dut = self.dut
         pixel = pixel or self.pixel
         n = self.frames_sent
-        await FallingEdge(dut.d5m_pixclk)
+
+        async def periods(count=1):
+            if self.pixel_ps:
+                await Timer(count * self.pixel_ps, unit="ps")
+                return
+            for _ in range(count * self.hold):
+                await FallingEdge(dut.pix_clk)
+
+        await FallingEdge(dut.pix_clk)
+
+        await periods()
         dut.d5m_fval.value = 1
         for y in range(height):
-            for _ in range(self.hblank):
-                await FallingEdge(dut.d5m_pixclk)
+            await periods(self.hblank)
             dut.d5m_lval.value = 1
             for x in range(width):
                 dut.d5m_d.value = pixel(x, y, n)
-                await FallingEdge(dut.d5m_pixclk)
+                await periods()
             dut.d5m_lval.value = 0
             dut.d5m_d.value = 0
-        for _ in range(self.hblank):
-            await FallingEdge(dut.d5m_pixclk)
+        await periods(self.hblank)
         dut.d5m_fval.value = 0
-        for _ in range(self.vblank):
-            await FallingEdge(dut.d5m_pixclk)
+        for _ in range(max(self.vblank * self.hold, 2 * width + 120)):
+            await FallingEdge(dut.pix_clk)
         self.frames_sent += 1
 
     def expected(self, width, height, n, pixel=None):
@@ -172,6 +200,15 @@ class D5M:
 async def setup(dut, **mem_args):
     """Start the fabric clock and the memory model, then reset. Once per test."""
     cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+    dut.pix_clk.value = 0
+    dut.sample_clk.value = 0
+    dut.xclk_in.value = 0
+    dut.pll_phase_done.value = 1
+    dut.pll_locked.value = 1
+    dut.d5m_pixclk.value = 0
+    dut.d5m_d.value = 0
+    dut.d5m_fval.value = 0
+    dut.d5m_lval.value = 0
     dut.d5m_strobe.value = 0
     dut.d5m_scl_in.value = 1
     dut.d5m_sda_in.value = 1
@@ -212,7 +249,7 @@ def expected(pattern, fmt, w, h, ox, oy, n):
 @cocotb.test()
 async def test_id_and_sensor_width(dut):
     _, csr = await setup(dut)
-    assert await csr.read(ID) == 0x43564332
+    assert await csr.read(ID) == 0x43564333
     assert await csr.read(SENSOR_WIDTH_REG) == SENSOR_WIDTH
 
 
@@ -257,6 +294,26 @@ async def test_ring_buffers_and_moving_ramp(dut):
     # Each buffer holds the most recent frame written to it.
     for buf in range(3):
         n = max(k for k in range(frames) if k % 3 == buf)
+        got = mem.read(base + buf * stride, 128 * 4)
+        assert got == expected(tpg_model.GREY_HRAMP_MOVING, FMT_BAYER, 128, 4, 0, 0, n), buf
+
+
+@cocotb.test()
+async def test_ring_of_16_buffers_wraps(dut):
+    """The largest ring: after buffer 15 the writer returns to buffer 0 and
+    never writes beyond the 16 buffers."""
+    mem, csr = await setup(dut)
+    base, stride = 0x3C000000, 0x1000
+    await configure(csr, 128, 4, base=base, stride=stride, count=16)
+    await csr.write(CTRL, 1)
+    await wait_frames(csr, 35)
+    await csr.write(CTRL, 0)
+    await ClockCycles(dut.clk, 2000)
+    frames = await csr.read(FRAME_COUNT)
+    assert (await csr.read(STATUS) >> 8) & 0xF == (frames - 1) % 16
+    assert all(base <= addr < base + 16 * stride for addr, _ in mem.bursts)
+    for buf in (0, 1, 15):
+        n = max(k for k in range(frames) if k % 16 == buf)
         got = mem.read(base + buf * stride, 128 * 4)
         assert got == expected(tpg_model.GREY_HRAMP_MOVING, FMT_BAYER, 128, 4, 0, 0, n), buf
 
@@ -372,6 +429,50 @@ async def run_sensor_frames(dut, period):
 
 
 @cocotb.test()
+async def test_sample_taps_select_per_line(dut):
+    """Each line of the bus uses the sample its tap selects: 4 taps further
+    is the sample one pixel earlier."""
+    mem, csr, d5m = await sensor_setup(dut)
+    assert await csr.read(SAMPLE_TAPS0) == 0x55555555
+    assert await csr.read(SAMPLE_TAPS1) == 0x555555
+    await csr.write(SAMPLE_TAPS0, 0x55999999)       # DOUT[5:0] one pixel earlier
+    assert await csr.read(SAMPLE_TAPS0) == 0x55999999
+    await csr.write(CTRL, 1)
+    for _ in range(2):
+        await d5m.frame(64, 6)
+    await wait_frames(csr, 2)
+    await csr.write(CTRL, 0)
+    got = mem.read(0x3C000000 + 0x10000, 64 * 6)
+    for y in range(6):
+        for x in range(1, 64):
+            want = (d5m.pixel(x, y, 1) & 0xFC0 | d5m.pixel(x - 1, y, 1) & 0x03F) >> 4
+            assert got[y * 64 + x] == want, (x, y)
+    await csr.write(SAMPLE_TAPS0, 0x55555555)
+
+
+@cocotb.test()
+async def test_sensor_pixel_of_three_sample_cycles(dut):
+    """A pixel that lasts 3 cycles of sample_clk (the 32 MHz pixel clock on
+    the board): here the pixel pipeline gets two pixels in three cycles of
+    its clock."""
+    mem, csr, d5m = await sensor_setup(dut)
+    d5m.pixel_ps = 3 * d5m.sample_ps
+    await csr.write(CLK_DIV, 3 << 4)
+    assert await csr.read(CLK_DIV) == 3 << 4
+    await csr.write(CTRL, 1)
+    for _ in range(3):
+        await d5m.frame(64, 6)
+    await wait_frames(csr, 3)
+    await csr.write(CTRL, 0)
+    for n in (1, 2):
+        got = mem.read(0x3C000000 + n * 0x10000, 64 * 6)
+        assert got == d5m.expected(64, 6, n), n
+    assert await csr.read(CAP_LINE_PERIOD) == 64 + d5m.hblank
+    assert await csr.read(BAD_FRAMES) == 0
+    await csr.write(CLK_DIV, 2 << 4)
+
+
+@cocotb.test()
 async def test_sensor_trailer_statistics(dut):
     mem, csr, d5m = await sensor_setup(dut)
     await csr.write(CTRL, 1)
@@ -441,14 +542,14 @@ async def test_sensor_wrong_size_frames_are_dropped(dut):
 
 @cocotb.test()
 async def test_sensor_overflow_is_reported_and_recovers(dut):
-    mem, csr, d5m = await sensor_setup(dut, width=256, height=24)
+    mem, csr, d5m = await sensor_setup(dut, width=256, height=80)
     mem.stall = 1.0                     # DDR never accepts: the FIFO fills
     await csr.write(CTRL, 1)
-    await d5m.frame(256, 24)            # 768 words > 512-word FIFO
+    await d5m.frame(256, 80)            # 2560 words > 2048-word FIFO
     # The trailer reports the overflow once the writer drains the FIFO again.
     mem.stall = 0.2
     for _ in range(3):
-        await d5m.frame(256, 24)
+        await d5m.frame(256, 80)
     await ClockCycles(dut.clk, 500)
     assert await csr.read(CAP_FRAMES) == 4
     assert await csr.read(CAP_OVERFLOWS) == 1
@@ -456,7 +557,7 @@ async def test_sensor_overflow_is_reported_and_recovers(dut):
     assert await csr.read(FRAME_COUNT) == 3
     await csr.write(CTRL, 0)
     last = (await csr.read(STATUS) >> 8) & 0xF
-    assert mem.read(0x3C000000 + last * 0x10000, 256 * 24) == d5m.expected(256, 24, 3)
+    assert mem.read(0x3C000000 + last * 0x10000, 256 * 80) == d5m.expected(256, 80, 3)
 
 
 @cocotb.test()
@@ -504,15 +605,16 @@ async def test_sensor_pins_and_i2c(dut):
     await csr.write(SENSOR_CTRL, SENSOR_RESET_N | SENSOR_TRIGGER)
     await ClockCycles(dut.clk, 2)
     assert (int(dut.d5m_reset_n.value), int(dut.d5m_trigger.value)) == (1, 1)
-    # XCLKIN: half the fabric clock while enabled.
-    await csr.write(SENSOR_CTRL, SENSOR_XCLK)
-    await ClockCycles(dut.clk, 2)
-    seen = []
-    for _ in range(8):
-        await RisingEdge(dut.clk)
+    # XCLKIN: the PLL's 24 MHz clock while enabled.
+    for xclk in (0, 1, 0, 1):
+        dut.xclk_in.value = xclk
         await Timer(1, unit="ns")
-        seen.append(int(dut.d5m_xclkin.value))
-    assert seen in ([0, 1] * 4, [1, 0] * 4), seen
+        assert int(dut.d5m_xclkin.value) == 0
+    await csr.write(SENSOR_CTRL, SENSOR_XCLK)
+    for xclk in (0, 1, 0, 1):
+        dut.xclk_in.value = xclk
+        await Timer(1, unit="ns")
+        assert int(dut.d5m_xclkin.value) == xclk
     # I2C: open-drain enables out, pin levels in.
     await csr.write(I2C, 0b01)
     await ClockCycles(dut.clk, 2)

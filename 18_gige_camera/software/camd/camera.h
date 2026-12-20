@@ -16,7 +16,7 @@
 #include "gev.h"
 
 /* ── Device-specific registers (described by genicam/cvsoc_camera.xml) ────── */
-#define REG_WIDTH_MAX           0x00010000  /* RO */
+#define REG_WIDTH_MAX           0x00010000  /* RO: sensor size / binning */
 #define REG_HEIGHT_MAX          0x00010004  /* RO */
 #define REG_WIDTH               0x00010008
 #define REG_HEIGHT              0x0001000C
@@ -34,7 +34,15 @@
 #define REG_FRAME_RATE_MAX      0x0001003C  /* RO float: depends on ROI and source */
 #define REG_CAPTURE_OVERFLOWS   0x00010040  /* RO, diagnostics */
 #define REG_CAPTURE_BAD_FRAMES  0x00010044  /* RO, diagnostics */
-#define REG_LAST                REG_CAPTURE_BAD_FRAMES
+#define REG_BINNING             0x00010048  /* 1, 2 or 4: horizontal and vertical */
+#define REG_BINNING_SKIP_ROWS   0x0001004C  /* 1: skip rows instead of binning them */
+#define REG_SENSOR_WIDTH        0x00010050  /* RO */
+#define REG_SENSOR_HEIGHT       0x00010054  /* RO */
+/* Image pipeline in the FPGA (RGB8 and Mono8 from the sensor) */
+#define REG_DIGITAL_BINNING     0x00010058  /* average 1, 2 or 4 pixels each way */
+#define REG_COLOR_CORRECTION    0x0001005C  /* 1: colour correction matrix on */
+#define REG_GAMMA_SRGB          0x00010060  /* 1: sRGB curve, 0: linear */
+#define REG_LAST                REG_GAMMA_SRGB
 
 #define XML_ADDR                0x00100000
 
@@ -42,6 +50,8 @@
 #define WIDTH_INC       8
 #define HEIGHT_MIN      2
 #define HEIGHT_INC      2
+/* Rows the sensor's 4x binned readout needs as a margin (mt9p001.h). */
+#define BINNING4_HEIGHT_LOSS 2
 #define FRAME_RATE_MIN  1.0f
 #define FRAME_RATE_MAX  60.0f           /* test patterns; the sensor is slower */
 #define PACKET_SIZE_MIN 576
@@ -57,6 +67,16 @@ struct image_cfg {
     uint32_t pixel_format;
     uint32_t test_pattern;
     float    frame_rate;
+    /* Sensor binning: width, height and the offsets count binned pixels, and
+     * the largest image is the sensor size / binning. Test patterns are not
+     * scaled: they show the top left part of the pattern. */
+    uint32_t binning;                   /* 1, 2 or 4 */
+    uint32_t skip_rows;                 /* binning: skip rows (faster) */
+    /* Image pipeline (RGB8, Mono8): binning after demosaicing, on top of the
+     * sensor's. Width, height and offsets count pixels of the final image. */
+    uint32_t digital_binning;           /* 1, 2 or 4 */
+    uint32_t color_correction;          /* colour matrix on */
+    uint32_t srgb;                      /* sRGB curve (0: linear) */
 };
 
 struct stream_cfg {
@@ -104,6 +124,8 @@ struct camera {
 void     cam_init(struct camera *c, const struct cam_identity *id);
 void     cam_set_network(struct camera *c, const uint8_t mac[6],
                          struct in_addr ip, struct in_addr mask);
+/* The UDP port the stream is sent from (SCSP), for firewall traversal. */
+void     cam_set_stream_source_port(struct camera *c, uint16_t port);
 /* Attach the frame source; with a sensor, TestPattern starts at Off. */
 void     cam_attach_source(struct camera *c, struct frame_source *src);
 uint64_t cam_timestamp(const struct camera *c);   /* ns since reset */

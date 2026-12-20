@@ -30,6 +30,24 @@ uint8_t tpg_pixel(uint32_t pattern, uint32_t pixel_format, uint32_t x, uint32_t 
     }
 }
 
+void tpg_rgb(uint32_t pattern, uint32_t x, uint32_t n, uint32_t sensor_width, uint8_t rgb[3])
+{
+    const uint8_t *bar = color_bars[(uint64_t)x * 8 / sensor_width];
+
+    switch (pattern) {
+    case TEST_PATTERN_GREY_HRAMP_MOVING:
+        rgb[0] = rgb[1] = rgb[2] = (uint8_t)(x + n);
+        break;
+    case TEST_PATTERN_COLOR_BAR:
+        rgb[0] = bar[0];
+        rgb[1] = bar[1];
+        rgb[2] = bar[2];
+        break;
+    default:
+        rgb[0] = rgb[1] = rgb[2] = 0;
+    }
+}
+
 struct sim {
     uint8_t *buf;
     uint32_t sensor_width;
@@ -41,6 +59,12 @@ static const uint8_t *sim_next(struct frame_source *src, const struct image_cfg 
     struct sim *s = src->priv;
     uint8_t *p = s->buf;
 
+    if (img->pixel_format == PFNC_RGB8) {
+        for (uint32_t y = 0; y < img->height; y++)
+            for (uint32_t x = 0; x < img->width; x++, p += 3)
+                tpg_rgb(img->test_pattern, x + img->offset_x, n, s->sensor_width, p);
+        return s->buf;
+    }
     for (uint32_t y = 0; y < img->height; y++)
         for (uint32_t x = 0; x < img->width; x++)
             *p++ = tpg_pixel(img->test_pattern, img->pixel_format,
@@ -64,7 +88,7 @@ struct frame_source *source_sim_open(uint32_t sensor_width, uint32_t sensor_heig
 
     if (!src || !s)
         goto fail;
-    s->buf = malloc((size_t)sensor_width * sensor_height);
+    s->buf = malloc((size_t)sensor_width * sensor_height * 3);     /* RGB8 */
     if (!s->buf)
         goto fail;
     s->sensor_width = sensor_width;

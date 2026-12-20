@@ -55,8 +55,11 @@ class CamdTest(unittest.TestCase):
         try:
             gev.stop_stream(self.cam)
             # Offsets first: Width/Height may only grow once the offsets are 0.
-            for reg, value in (("OFFSET_X", 0), ("OFFSET_Y", 0), ("WIDTH", SENSOR_W),
-                               ("HEIGHT", SENSOR_H), ("PIXEL_FORMAT", gev.BAYER_GR8),
+            for reg, value in (("PIXEL_FORMAT", gev.BAYER_GR8),   # digital binning off
+                               ("BINNING", 1), ("BINNING_SKIP_ROWS", 0),
+                               ("COLOR_CORRECTION", 1), ("GAMMA_SRGB", 1),
+                               ("OFFSET_X", 0), ("OFFSET_Y", 0), ("WIDTH", SENSOR_W),
+                               ("HEIGHT", SENSOR_H),
                                ("TEST_PATTERN", 1)):
                 self.cam.write_reg(gev.REG[reg], value)
             self.cam.write_float(gev.REG["FRAME_RATE"], 10.0)
@@ -96,7 +99,9 @@ class CamdTest(unittest.TestCase):
         root = ET.fromstring(XML_FILE.read_bytes())
         names = {n.get("Name") for n in root}
         for feature in ("Root", "SensorWidth", "SensorHeight", "Width", "Height",
-                        "OffsetX", "OffsetY", "PixelFormat",
+                        "OffsetX", "OffsetY", "PixelFormat", "BinningHorizontal",
+                        "BinningVertical", "BinningSkipRows", "DigitalBinning",
+                        "ColorCorrectionEnable", "GammaSRGB",
                         "PayloadSize", "AcquisitionMode", "AcquisitionStart",
                         "AcquisitionStop", "AcquisitionFrameRate", "TestPattern",
                         "CaptureOverflows", "CaptureBadFrames",
@@ -200,6 +205,69 @@ class CamdTest(unittest.TestCase):
         self.assertStatus(gev.WRITE_PROTECT, self.cam.write_float,
                           gev.REG["FRAME_RATE_MAX"], 10.0)
 
+    def test_binning_scales_the_largest_image(self):
+        reg = gev.REG
+        size = lambda: self.cam.read_regs(reg["WIDTH_MAX"], reg["HEIGHT_MAX"], reg["WIDTH"],
+                                          reg["HEIGHT"], reg["OFFSET_X"], reg["OFFSET_Y"])
+        self.cam.write_reg(reg["WIDTH"], 320)
+        self.cam.write_reg(reg["OFFSET_X"], 160)
+        self.cam.write_reg(reg["BINNING"], 2)            # back to the full field of view
+        self.assertEqual(size(), [SENSOR_W // 2, SENSOR_H // 2, SENSOR_W // 2, SENSOR_H // 2, 0, 0])
+        self.assertEqual(self.cam.read_reg(reg["PAYLOAD_SIZE"]), SENSOR_W * SENSOR_H // 4)
+        self.assertStatus(gev.INVALID_PARAMETER, self.cam.write_reg, reg["WIDTH"], SENSOR_W)
+        # Binning 4 gives up two rows (the MT9P001's binned readout needs them).
+        self.cam.write_reg(reg["BINNING"], 4)
+        self.assertEqual(size()[:4], [SENSOR_W // 4, SENSOR_H // 4 - 2] * 2)
+        self.assertEqual(self.cam.read_regs(reg["SENSOR_WIDTH"], reg["SENSOR_HEIGHT"]),
+                         [SENSOR_W, SENSOR_H])
+        for bad in (0, 3, 8):
+            self.assertStatus(gev.INVALID_PARAMETER, self.cam.write_reg, reg["BINNING"], bad)
+        self.cam.write_reg(reg["BINNING_SKIP_ROWS"], 1)
+        self.assertEqual(self.cam.read_reg(reg["BINNING_SKIP_ROWS"]), 1)
+        self.assertStatus(gev.INVALID_PARAMETER, self.cam.write_reg, reg["BINNING_SKIP_ROWS"], 2)
+        f = self.grab(1)[0]
+        self.assertTrue(f["complete"])
+        self.assertEqual((f["width"], f["height"]), (SENSOR_W // 4, SENSOR_H // 4 - 2))
+
+    def test_digital_binning_and_pipeline_switches(self):
+        """The image pipeline's binning needs a pipeline format, multiplies
+        with the sensor's binning, and Bayer turns it off again."""
+        reg = gev.REG
+        size = lambda: self.cam.read_regs(reg["WIDTH_MAX"], reg["HEIGHT_MAX"],
+                                          reg["WIDTH"], reg["HEIGHT"])
+        self.assertStatus(gev.INVALID_PARAMETER, self.cam.write_reg, reg["DIGITAL_BINNING"], 2)
+        self.cam.write_reg(reg["PIXEL_FORMAT"], gev.RGB8)
+        self.cam.write_reg(reg["DIGITAL_BINNING"], 2)
+        self.assertEqual(size(), [SENSOR_W // 2, SENSOR_H // 2] * 2)
+        self.assertEqual(self.cam.read_reg(reg["PAYLOAD_SIZE"]), SENSOR_W * SENSOR_H // 4 * 3)
+        self.cam.write_reg(reg["BINNING"], 2)
+        self.assertEqual(size(), [SENSOR_W // 4, SENSOR_H // 4] * 2)
+        for bad in (0, 3, 8):
+            self.assertStatus(gev.INVALID_PARAMETER, self.cam.write_reg,
+                              reg["DIGITAL_BINNING"], bad)
+        self.cam.write_reg(reg["PIXEL_FORMAT"], gev.BAYER_GR8)
+        self.assertEqual(self.cam.read_reg(reg["DIGITAL_BINNING"]), 1)
+        self.assertEqual(size(), [SENSOR_W // 2, SENSOR_H // 2] * 2)
+        for name in ("COLOR_CORRECTION", "GAMMA_SRGB"):
+            self.assertEqual(self.cam.read_reg(reg[name]), 1)
+            self.cam.write_reg(reg[name], 0)
+            self.assertEqual(self.cam.read_reg(reg[name]), 0)
+            self.assertStatus(gev.INVALID_PARAMETER, self.cam.write_reg, reg[name], 2)
+
+    def test_stream_rgb8(self):
+        self.cam.write_reg(gev.REG["WIDTH"], 320)
+        self.cam.write_reg(gev.REG["HEIGHT"], 120)
+        self.cam.write_reg(gev.REG["OFFSET_X"], 160)
+        self.cam.write_reg(gev.REG["PIXEL_FORMAT"], gev.RGB8)
+        self.cam.write_reg(gev.REG["TEST_PATTERN"], tpg_model.COLOR_BAR)
+        self.assertEqual(self.cam.read_reg(gev.REG["PAYLOAD_SIZE"]), 320 * 120 * 3)
+        f = self.grab(1)[0]
+        self.assertTrue(f["complete"])
+        self.assertEqual((f["pixel_format"], f["width"], f["height"]), (gev.RGB8, 320, 120))
+        self.assertEqual(len(f["data"]), 320 * 120 * 3)
+        self.assertEqual(f["data"], tpg_model.frame_rgb(tpg_model.COLOR_BAR, 320, 120, 160,
+                                                        f["block_id"] - 1, SENSOR_W))
+
     def test_payload_size_follows_roi(self):
         self.cam.write_reg(gev.REG["WIDTH"], 320)
         self.cam.write_reg(gev.REG["HEIGHT"], 100)
@@ -257,6 +325,18 @@ class CamdTest(unittest.TestCase):
                 data = size - 36
                 self.assertTrue(all(s == data for s in f["packet_sizes"][:-1]))
                 self.assertEqual(len(f["packet_sizes"]), -(-SENSOR_W * SENSOR_H // data))
+
+    def test_stream_source_port(self):
+        """SCSP names the port the stream comes from (firewall traversal)."""
+        rx = gev.Gvsp("127.0.0.1")
+        try:
+            gev.start_stream(self.cam, rx, "127.0.0.1")
+            _, (_, port) = rx.sock.recvfrom(65536)
+        finally:
+            gev.stop_stream(self.cam)
+            rx.close()
+        self.assertEqual(self.cam.read_reg(gev.BS_SCSP0), port)
+        self.assertStatus(gev.WRITE_PROTECT, self.cam.write_reg, gev.BS_SCSP0, 1234)
 
     def test_image_registers_busy_while_acquiring(self):
         rx = gev.Gvsp("127.0.0.1")

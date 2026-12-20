@@ -10,9 +10,12 @@ use ieee.numeric_std.all;
 -- 60 Hz by default) onto the last frame cam_frame_writer completed in DDR.
 -- SRC_X/SRC_Y place the window in the frame; parts outside the frame are
 -- black. BayerGR8 data is shown in color, one RGB value per 2x2 cell
--- (G R / B G), or as the raw values in grey. A 256-entry lookup table per
--- channel (written by software, identity after configuration) maps the
--- linear sensor values for display, e.g. black level and gamma.
+-- (G R / B G), or as the raw values in grey. Mono8 frames (`frame_format` =
+-- "10") are always shown in grey. RGB8 frames ("01", three bytes per pixel)
+-- are shown as they are, or their green channel in grey. A 256-entry lookup
+-- table per channel (written by software, identity after configuration) maps
+-- the linear sensor values for display, e.g. black level and gamma; RGB8
+-- frames come out of the camera's pipeline ready for display and bypass it.
 --
 -- Two clock domains:
 --   clk   (50 MHz)  CSRs and the line fetcher, an Avalon-MM read master on
@@ -23,7 +26,8 @@ use ieee.numeric_std.all;
 -- screen, the fetcher reads pair k + 1 into the other half of two dual-clock
 -- line buffers (one for the GR row, one for the BG row). Requests and
 -- completions cross the domains as toggles; the request's pair number is
--- stable for two lines when the toggle arrives.
+-- stable for two lines when the toggle arrives. A row of RGB8 is three times
+-- as many words (8 pixels = 3 words), fetched in the same two lines.
 --
 -- Register map (slave interface, 32-bit words):
 --   Offset  Name        Access  Description
@@ -32,6 +36,9 @@ use ieee.numeric_std.all;
 --                               bit 1: grey (raw sensor values, no color)
 --                               bit 2: color bars instead of the frame
 --                               bit 3: map the frame through the LUT
+--                                      (not RGB8 frames)
+--                               bit 4: mirror the frame left to right, for
+--                                      a camera that faces its viewer
 --   0x08    STATUS      R/O     bit 0: a frame is available from the writer
 --   0x0C    SRC_X       R/W     signed window left edge in the frame, multiple of 8
 --   0x10    SRC_Y       R/W     signed window top edge in the frame, even
@@ -77,6 +84,7 @@ entity hdmi_preview is
     frame_addr    : in    std_logic_vector(31 downto 0);
     frame_width   : in    std_logic_vector(15 downto 0);
     frame_height  : in    std_logic_vector(15 downto 0);
+    frame_format  : in    std_logic_vector(1 downto 0);
     frame_valid   : in    std_logic;
 
     -- ── Conduit: ADV7513 ──────────────────────────────────────────────
@@ -97,6 +105,7 @@ architecture rtl of hdmi_preview is
 
   constant ID_VALUE : std_logic_vector(31 downto 0) := x"48444D31";
   constant WORDS    : natural := H_ACTIVE / 8;       -- 64-bit words per row
+  constant WORDS3   : natural := 3 * WORDS;          -- the same for RGB8
   constant PAIRS    : natural := V_ACTIVE / 2;
   constant H_START  : natural := H_SYNC + H_BP;      -- first active column
   constant H_TOTAL  : natural := H_SYNC + H_BP + H_ACTIVE + H_FP;
@@ -104,7 +113,7 @@ architecture rtl of hdmi_preview is
   constant V_TOTAL  : natural := V_SYNC + V_BP + V_ACTIVE + V_FP;
 
   -- Line buffers: [bank][word], one for the GR row and one for the BG row
-  type ram_t is array (0 to 2 * 256 - 1) of std_logic_vector(63 downto 0);
+  type ram_t is array (0 to 2 * 512 - 1) of std_logic_vector(63 downto 0);
   signal ram_a, ram_b : ram_t := (others => (others => '0'));
 
   -- Display LUT, one copy per channel (three reads per pixel)
@@ -122,7 +131,7 @@ architecture rtl of hdmi_preview is
   signal lut_r, lut_g, lut_b : lut_t := identity;
 
   -- ── clk domain ─────────────────────────────────────────────────────────
-  signal reg_ctrl   : std_logic_vector(3 downto 0) := (others => '0');
+  signal reg_ctrl   : std_logic_vector(4 downto 0) := (others => '0');
   signal reg_src_x  : signed(15 downto 0) := (others => '0');
   signal reg_src_y  : signed(15 downto 0) := (others => '0');
   signal reg_i2c    : std_logic_vector(1 downto 0) := (others => '0');
@@ -136,12 +145,16 @@ architecture rtl of hdmi_preview is
   signal under_s   : std_logic_vector(2 downto 0) := (others => '0');
 
   -- Fetcher
-  type fetch_t is (F_IDLE, F_ROW, F_ZERO_LEFT, F_READ, F_ZERO_RIGHT, F_DONE);
+  type fetch_t is (F_IDLE, F_ROW, F_ORIGIN, F_ZERO_LEFT, F_READ, F_ZERO_RIGHT, F_DONE);
   signal fstate     : fetch_t := F_IDLE;
   signal f_base     : unsigned(31 downto 0) := (others => '0');
   signal f_width    : unsigned(15 downto 0) := (others => '0');
   signal f_height   : unsigned(15 downto 0) := (others => '0');
   signal f_valid    : std_logic := '0';
+  signal f_mono     : std_logic := '0';   -- the frame is Mono8: show it in grey
+  signal f_rgb      : std_logic := '0';   -- the frame is RGB8
+  signal f_prod     : unsigned(31 downto 0) := (others => '0');  -- row * width
+  signal f_first    : signed(15 downto 0) := (others => '0');    -- first word read, in the row
   signal f_src_x    : signed(15 downto 0) := (others => '0');
   signal f_src_y    : signed(15 downto 0) := (others => '0');
   signal f_pair     : unsigned(9 downto 0) := (others => '0');
@@ -168,12 +181,15 @@ architecture rtl of hdmi_preview is
   signal started    : std_logic := '0';      -- a frame start was requested since reset
   signal ctrl_p1, ctrl_p2 : std_logic_vector(3 downto 0) := (others => '0');
   signal valid_p1, valid_p2 : std_logic := '0';
+  signal rgb_p1, rgb_p2 : std_logic := '0';
+  signal mirror_p1, mirror_p2 : std_logic := '0';
 
   -- Pixel pipeline
   signal p1_de, p1_hs, p1_vs, p1_odd : std_logic := '0';
   signal p1_byte    : unsigned(2 downto 0) := (others => '0');
   signal p1_col     : natural range 0 to H_ACTIVE - 1 := 0;
   signal q_a, q_b   : std_logic_vector(63 downto 0) := (others => '0');
+  signal q_prev     : std_logic_vector(63 downto 0) := (others => '0');
   signal p2_de, p2_hs, p2_vs, p2_map : std_logic := '0';
   signal p2_rgb     : std_logic_vector(23 downto 0) := (others => '0');
   signal lq_r, lq_g, lq_b : std_logic_vector(7 downto 0) := (others => '0');
@@ -210,7 +226,7 @@ begin
     avs_readdata <= (others => '0');
     case to_integer(unsigned(avs_address)) is
       when 0 => avs_readdata <= ID_VALUE;
-      when 1 => avs_readdata(3 downto 0) <= reg_ctrl;
+      when 1 => avs_readdata(4 downto 0) <= reg_ctrl;
       when 2 => avs_readdata(0) <= frame_valid;
       when 3 => avs_readdata <= std_logic_vector(resize(reg_src_x, 32));
       when 4 => avs_readdata <= std_logic_vector(resize(reg_src_y, 32));
@@ -238,7 +254,7 @@ begin
     elsif rising_edge(clk) then
       if avs_write = '1' then
         case to_integer(unsigned(avs_address)) is
-          when 1 => reg_ctrl  <= avs_writedata(3 downto 0);
+          when 1 => reg_ctrl  <= avs_writedata(4 downto 0);
           when 3 => reg_src_x <= signed(avs_writedata(15 downto 3)) & "000";
           when 4 => reg_src_y <= signed(avs_writedata(15 downto 1)) & '0';
           when 7 => reg_i2c   <= avs_writedata(1 downto 0);
@@ -282,9 +298,11 @@ begin
   -- Rows outside the frame are all zeros.
   process (clk, reset_n)
     variable fy    : signed(16 downto 0);
-    variable sxw   : signed(13 downto 0);      -- SRC_X in words
-    variable lo    : signed(13 downto 0);
-    variable hi    : signed(13 downto 0);
+    variable sxw   : signed(15 downto 0);      -- SRC_X in words
+    variable fw    : signed(15 downto 0);      -- frame width in words
+    variable lo    : signed(15 downto 0);
+    variable hi    : signed(15 downto 0);
+    variable rw    : natural range 0 to WORDS3;   -- words per display row
     variable burst : unsigned(4 downto 0);
     variable room  : unsigned(4 downto 0);
     variable bank  : unsigned(0 downto 0);
@@ -304,6 +322,10 @@ begin
       bank  := f_pair(0 downto 0);
       we    := false;
       wdata := (others => '0');
+      rw    := WORDS;
+      if f_rgb = '1' then
+        rw := WORDS3;
+      end if;
 
       -- Read data returns in order: one word per readdatavalid.
       if avm_readdatavalid = '1' and f_rsp_left /= 0 then
@@ -325,6 +347,12 @@ begin
               f_width  <= unsigned(frame_width);
               f_height <= unsigned(frame_height);
               f_valid  <= frame_valid;
+              f_mono   <= frame_format(1);
+              if frame_format = "01" then
+                f_rgb <= '1';
+              else
+                f_rgb <= '0';
+              end if;
               f_src_x  <= reg_src_x;
               f_src_y  <= reg_src_y;
             end if;
@@ -332,27 +360,42 @@ begin
           end if;
 
         -- Which words of this row lie inside the frame, and where they are.
+        -- 8 pixels are one word, or three for RGB8.
         when F_ROW =>
           fy  := resize(f_src_y, 17) + signed(resize(f_pair & f_row_b, 17));
-          sxw := resize(f_src_x(15 downto 3), 14);
-          lo  := -sxw;
+          sxw := resize(f_src_x(15 downto 3), 16);
+          fw  := signed(resize(f_width(15 downto 3), 16));
+          if f_rgb = '1' then
+            sxw := sxw + shift_left(sxw, 1);
+            fw  := fw + shift_left(fw, 1);
+          end if;
+          lo := -sxw;
           if lo < 0 then
             lo := (others => '0');
           end if;
-          hi := signed(resize(f_width(15 downto 3), 14)) - sxw;
-          if hi > WORDS then
-            hi := to_signed(WORDS, 14);
+          hi := fw - sxw;
+          if hi > rw then
+            hi := to_signed(rw, 16);
           end if;
           if f_valid = '0' or fy < 0 or fy >= signed(resize(f_height, 17)) or hi <= lo then
             f_j0 <= (others => '0');
             f_j1 <= (others => '0');
           else
-            f_j0   <= unsigned(lo(8 downto 0));
-            f_j1   <= unsigned(hi(8 downto 0));
-            f_addr <= f_base + resize(unsigned(fy(15 downto 0)) * f_width, 32) +
-                      resize(unsigned(sxw + lo) & "000", 32);
+            f_j0 <= unsigned(lo(8 downto 0));
+            f_j1 <= unsigned(hi(8 downto 0));
           end if;
-          wptr   <= (others => '0');
+          f_prod  <= resize(unsigned(fy(15 downto 0)) * f_width, 32);
+          f_first <= sxw + lo;
+          wptr    <= (others => '0');
+          fstate  <= F_ORIGIN;
+
+        when F_ORIGIN =>
+          if f_rgb = '1' then
+            f_addr <= f_base + f_prod + shift_left(f_prod, 1) +
+                      resize(unsigned(f_first) & "000", 32);
+          else
+            f_addr <= f_base + f_prod + resize(unsigned(f_first) & "000", 32);
+          end if;
           fstate <= F_ZERO_LEFT;
 
         when F_ZERO_LEFT =>
@@ -385,7 +428,7 @@ begin
           end if;
 
         when F_ZERO_RIGHT =>
-          if wptr >= WORDS then
+          if wptr >= rw then
             if f_row_b = '0' then
               f_row_b <= '1';
               fstate  <= F_ROW;
@@ -404,9 +447,9 @@ begin
 
       if we then
         if f_row_b = '0' then
-          ram_a(to_integer(bank & wptr(7 downto 0))) <= wdata;
+          ram_a(to_integer(bank & wptr)) <= wdata;
         else
-          ram_b(to_integer(bank & wptr(7 downto 0))) <= wdata;
+          ram_b(to_integer(bank & wptr)) <= wdata;
         end if;
         wptr <= wptr + 1;
       end if;
@@ -425,10 +468,14 @@ begin
   begin
     if rising_edge(pclk) then
       prst_s   <= prst_s(0) & reset_n;
-      ctrl_p1  <= reg_ctrl;
+      ctrl_p1  <= reg_ctrl(3 downto 2) & (reg_ctrl(1) or f_mono) & reg_ctrl(0);
       ctrl_p2  <= ctrl_p1;
       valid_p1 <= frame_valid;
       valid_p2 <= valid_p1;
+      rgb_p1   <= f_rgb;
+      rgb_p2   <= rgb_p1;
+      mirror_p1 <= reg_ctrl(4);
+      mirror_p2 <= mirror_p1;
       done_ps  <= done_ps(1 downto 0) & done_tgl;
       if done_ps(2) /= done_ps(1) then
         fetched <= fetched + 1;
@@ -479,12 +526,16 @@ begin
     variable active : boolean;
     variable row    : natural range 0 to V_ACTIVE - 1;
     variable col    : natural range 0 to H_ACTIVE - 1;
+    variable fcol   : natural range 0 to H_ACTIVE - 1;    -- column of the window shown
     variable cell   : natural range 0 to 7;
     variable g1, r, b, g2 : unsigned(7 downto 0);
     variable gsum   : unsigned(8 downto 0);
     variable rgb    : std_logic_vector(23 downto 0);
     variable bar    : natural range 0 to 7;
     variable map_it : std_logic;
+    variable word   : natural range 0 to WORDS3 - 1;
+    variable q      : std_logic_vector(63 downto 0);
+    variable two    : std_logic_vector(127 downto 0);
   begin
     if rising_edge(pclk) then
       -- Stage 1: address the line buffers.
@@ -496,8 +547,25 @@ begin
         row := vc - V_START;
         col := hc - H_START;
       end if;
-      q_a <= ram_a(to_integer(to_unsigned(row / 2 mod 2, 1) & to_unsigned(col / 8, 8)));
-      q_b <= ram_b(to_integer(to_unsigned(row / 2 mod 2, 1) & to_unsigned(col / 8, 8)));
+      fcol := col;
+      if mirror_p2 = '1' then
+        fcol := H_ACTIVE - 1 - col;
+      end if;
+      -- RGB8: pixel k of 8 is bytes 3k .. 3k + 2 of three words. The word
+      -- read is the one with the pixel's last byte; pixels 2 and 5 begin in
+      -- the word before, which the pixel before them read (q_prev).
+      -- Mirrored, the pixels come in descending order: the word read is the
+      -- one with the first byte, and pixels 2 and 5 end in the word after.
+      word := fcol / 8;
+      if rgb_p2 = '1' then
+        if mirror_p2 = '1' then
+          word := 3 * (fcol / 8) + (3 * (fcol mod 8)) / 8;
+        else
+          word := 3 * (fcol / 8) + (3 * (fcol mod 8) + 2) / 8;
+        end if;
+      end if;
+      q_a <= ram_a(to_integer(to_unsigned(row / 2 mod 2, 1) & to_unsigned(word, 9)));
+      q_b <= ram_b(to_integer(to_unsigned(row / 2 mod 2, 1) & to_unsigned(word, 9)));
       p1_de <= '0';
       if active then
         p1_de <= '1';
@@ -511,7 +579,7 @@ begin
         p1_vs <= '1';
       end if;
       p1_odd  <= to_unsigned(row mod 2, 1)(0);
-      p1_byte <= to_unsigned(col mod 8, 3);
+      p1_byte <= to_unsigned(fcol mod 8, 3);
       p1_col  <= col;
 
       -- Stage 2: the pixel.
@@ -521,17 +589,37 @@ begin
       b  := byte_of(q_b, cell);
       g2 := byte_of(q_b, cell + 1);
       gsum := ('0' & g1) + ('0' & g2);
-      if ctrl_p2(1) = '1' then                         -- grey: the raw value
-        if p1_odd = '0' then
-          r := byte_of(q_a, to_integer(p1_byte));
-        else
-          r := byte_of(q_b, to_integer(p1_byte));
+      q := q_a;                                        -- this row
+      if p1_odd = '1' then
+        q := q_b;
+      end if;
+      q_prev <= q;
+      map_it := ctrl_p2(3);                            -- the frame through the LUT
+      if rgb_p2 = '1' then                             -- RGB8: R, G, B bytes
+        two := q & q_prev;
+        if mirror_p2 = '1' and (p1_byte = 2 or p1_byte = 5) then
+          two := q_prev & q;
         end if;
+        case to_integer(p1_byte) is
+          when 0      => rgb := two(71 downto 64) & two(79 downto 72) & two(87 downto 80);
+          when 1      => rgb := two(95 downto 88) & two(103 downto 96) & two(111 downto 104);
+          when 2      => rgb := two(55 downto 48) & two(63 downto 56) & two(71 downto 64);
+          when 3      => rgb := two(79 downto 72) & two(87 downto 80) & two(95 downto 88);
+          when 4      => rgb := two(103 downto 96) & two(111 downto 104) & two(119 downto 112);
+          when 5      => rgb := two(63 downto 56) & two(71 downto 64) & two(79 downto 72);
+          when 6      => rgb := two(87 downto 80) & two(95 downto 88) & two(103 downto 96);
+          when others => rgb := two(111 downto 104) & two(119 downto 112) & two(127 downto 120);
+        end case;
+        if ctrl_p2(1) = '1' then                       -- grey: the green channel
+          rgb := rgb(15 downto 8) & rgb(15 downto 8) & rgb(15 downto 8);
+        end if;
+        map_it := '0';
+      elsif ctrl_p2(1) = '1' then                      -- grey: the raw value
+        r := byte_of(q, to_integer(p1_byte));
         rgb := std_logic_vector(r & r & r);
       else
         rgb := std_logic_vector(r & gsum(8 downto 1) & b);
       end if;
-      map_it := ctrl_p2(3);                            -- the frame through the LUT
       if ctrl_p2(2) = '1' then                         -- color bars
         bar := 0;
         for k in 1 to 7 loop

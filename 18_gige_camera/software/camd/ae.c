@@ -23,7 +23,8 @@ void ae_measure(const volatile uint8_t *frame, uint32_t width, uint32_t height,
                 uint32_t max_cells, struct ae_stats *s)
 {
     uint32_t cols = width / 2, rows = height / 2, step = 1, clipped = 0, n = 0;
-    uint64_t sum = 0, g = 0, r = 0, bl = 0;
+    uint64_t sum = 0, g = 0, r = 0, bl = 0, ng = 0, nr = 0, nb = 0;
+    uint32_t neutral = 0;
 
     /* Same step in x and y, so the grid covers the frame evenly. */
     while (max_cells && (uint64_t)(cols / step) * (rows / step) > max_cells)
@@ -41,9 +42,20 @@ void ae_measure(const volatile uint8_t *frame, uint32_t width, uint32_t height,
                 c >= AE_CLIP_LEVEL || d >= AE_CLIP_LEVEL) {
                 clipped++;
             } else {                    /* G1 R / B G2 */
+                double sg = ((uint32_t)a + d) / 2.0 - AE_BLACK_LEVEL;
+                double sr = b - AE_BLACK_LEVEL, sb = c - AE_BLACK_LEVEL;
+
                 g += (uint32_t)a + d;
                 r += b;
                 bl += c;
+                if (sg >= AWB_GREY_SIGNAL &&
+                    sr * AWB_GREY_RANGE >= sg && sr <= sg * AWB_GREY_RANGE &&
+                    sb * AWB_GREY_RANGE >= sg && sb <= sg * AWB_GREY_RANGE) {
+                    ng += (uint32_t)a + d;
+                    nr += b;
+                    nb += c;
+                    neutral++;
+                }
             }
             n++;
         }
@@ -54,6 +66,10 @@ void ae_measure(const volatile uint8_t *frame, uint32_t width, uint32_t height,
     s->green = n > clipped ? g / (2.0 * (n - clipped)) : 0.0;
     s->red = n > clipped ? (double)r / (n - clipped) : 0.0;
     s->blue = n > clipped ? (double)bl / (n - clipped) : 0.0;
+    s->grey = n ? (double)neutral / n : 0.0;
+    s->grey_green = neutral ? ng / (2.0 * neutral) : 0.0;
+    s->grey_red = neutral ? (double)nr / neutral : 0.0;
+    s->grey_blue = neutral ? (double)nb / neutral : 0.0;
 }
 
 /* Scale one channel's gain so its mean above black matches green's. */
@@ -75,8 +91,13 @@ static int awb_channel(double green, double mean, double *wb)
 
 int awb_step(const struct ae_stats *s, double *wb_red, double *wb_blue)
 {
-    int changed = awb_channel(s->green, s->red, wb_red);
+    int changed;
 
+    if (s->grey >= AWB_GREY_FRACTION) {
+        changed = awb_channel(s->grey_green, s->grey_red, wb_red);
+        return awb_channel(s->grey_green, s->grey_blue, wb_blue) | changed;
+    }
+    changed = awb_channel(s->green, s->red, wb_red);
     return awb_channel(s->green, s->blue, wb_blue) | changed;
 }
 

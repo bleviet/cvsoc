@@ -218,6 +218,8 @@ int streamer_start(struct streamer *s, struct camera *cam, struct frame_source *
                    int verbose)
 {
     int sndbuf = 4 * 1024 * 1024;
+    struct sockaddr_in local = { .sin_family = AF_INET };
+    socklen_t len = sizeof(local);
 
     memset(s, 0, sizeof(*s));
     s->cam = cam;
@@ -229,6 +231,11 @@ int streamer_start(struct streamer *s, struct camera *cam, struct frame_source *
         return -1;
     }
     setsockopt(s->fd, SOL_SOCKET, SO_SNDBUF, &sndbuf, sizeof(sndbuf));
+    /* A fixed source port, published as SCSP: a receiver behind a stateful
+     * firewall sends one packet to it, and the stream may then come in. */
+    if (bind(s->fd, (struct sockaddr *)&local, sizeof(local)) == 0 &&
+        getsockname(s->fd, (struct sockaddr *)&local, &len) == 0)
+        cam_set_stream_source_port(cam, ntohs(local.sin_port));
     if (pthread_create(&s->thread, NULL, stream_thread, s) != 0) {
         close(s->fd);
         return -1;

@@ -92,13 +92,19 @@
     <pFeature>Height</pFeature>
     <pFeature>OffsetX</pFeature>
     <pFeature>OffsetY</pFeature>
+    <pFeature>BinningHorizontal</pFeature>
+    <pFeature>BinningVertical</pFeature>
+    <pFeature>BinningSkipRows</pFeature>
+    <pFeature>DigitalBinning</pFeature>
     <pFeature>PixelFormat</pFeature>
+    <pFeature>ColorCorrectionEnable</pFeature>
+    <pFeature>GammaSRGB</pFeature>
     <pFeature>TestPattern</pFeature>
   </Category>
 
   <IntReg Name="SensorWidth" NameSpace="Standard">
     <ToolTip>Effective sensor width in pixels.</ToolTip>
-    <Address>0x10000</Address>
+    <Address>0x10050</Address>
     <Length>4</Length>
     <AccessMode>RO</AccessMode>
     <pPort>Device</pPort>
@@ -108,7 +114,7 @@
 
   <IntReg Name="SensorHeight" NameSpace="Standard">
     <ToolTip>Effective sensor height in pixels.</ToolTip>
-    <Address>0x10004</Address>
+    <Address>0x10054</Address>
     <Length>4</Length>
     <AccessMode>RO</AccessMode>
     <pPort>Device</pPort>
@@ -121,6 +127,7 @@
     <Length>4</Length>
     <AccessMode>RO</AccessMode>
     <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
     <Sign>Unsigned</Sign>
     <Endianess>BigEndian</Endianess>
   </IntReg>
@@ -130,6 +137,7 @@
     <Length>4</Length>
     <AccessMode>RO</AccessMode>
     <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
     <Sign>Unsigned</Sign>
     <Endianess>BigEndian</Endianess>
   </IntReg>
@@ -153,6 +161,7 @@
     <Length>4</Length>
     <AccessMode>RW</AccessMode>
     <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
     <Sign>Unsigned</Sign>
     <Endianess>BigEndian</Endianess>
   </IntReg>
@@ -176,6 +185,7 @@
     <Length>4</Length>
     <AccessMode>RW</AccessMode>
     <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
     <Sign>Unsigned</Sign>
     <Endianess>BigEndian</Endianess>
   </IntReg>
@@ -198,6 +208,7 @@
     <Length>4</Length>
     <AccessMode>RW</AccessMode>
     <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
     <Sign>Unsigned</Sign>
     <Endianess>BigEndian</Endianess>
   </IntReg>
@@ -220,6 +231,91 @@
     <Length>4</Length>
     <AccessMode>RW</AccessMode>
     <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+
+  <Integer Name="BinningHorizontal" NameSpace="Standard">
+    <ToolTip>Sensor binning: 1, 2 or 4. The same field of view in fewer pixels, at a higher frame rate. Horizontal and vertical binning are one setting; changing it selects the full field of view.</ToolTip>
+    <pValue>BinningReg</pValue>
+    <Min>1</Min>
+    <Max>4</Max>
+  </Integer>
+
+  <Integer Name="BinningVertical" NameSpace="Standard">
+    <ToolTip>Sensor binning: 1, 2 or 4 (the same setting as BinningHorizontal).</ToolTip>
+    <pValue>BinningReg</pValue>
+    <Min>1</Min>
+    <Max>4</Max>
+  </Integer>
+
+  <IntReg Name="BinningReg">
+    <Address>0x10048</Address>
+    <Length>4</Length>
+    <AccessMode>RW</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+
+  <Boolean Name="BinningSkipRows" NameSpace="Custom">
+    <ToolTip>With binning 2 or 4: skip rows instead of binning them. Higher frame rate, more aliasing and noise.</ToolTip>
+    <pValue>BinningSkipRowsReg</pValue>
+  </Boolean>
+
+  <IntReg Name="BinningSkipRowsReg">
+    <Address>0x1004C</Address>
+    <Length>4</Length>
+    <AccessMode>RW</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+
+  <Integer Name="DigitalBinning" NameSpace="Custom">
+    <ToolTip>Binning in the FPGA's image pipeline, for RGB8 and Mono8: the mean of 1, 2 or 4 pixels each way, after demosaicing, on top of the sensor's binning. Uses every pixel (less noise, no aliasing) at the frame rate of the larger image. Changing it selects the full field of view.</ToolTip>
+    <pValue>DigitalBinningReg</pValue>
+    <Min>1</Min>
+    <Max>4</Max>
+  </Integer>
+
+  <IntReg Name="DigitalBinningReg">
+    <Address>0x10058</Address>
+    <Length>4</Length>
+    <AccessMode>RW</AccessMode>
+    <pPort>Device</pPort>
+    <Cachable>NoCache</Cachable>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+
+  <Boolean Name="ColorCorrectionEnable" NameSpace="Custom">
+    <ToolTip>RGB8 and Mono8: apply the colour correction matrix (sensor colours to sRGB primaries).</ToolTip>
+    <pValue>ColorCorrectionReg</pValue>
+  </Boolean>
+
+  <IntReg Name="ColorCorrectionReg">
+    <Address>0x1005C</Address>
+    <Length>4</Length>
+    <AccessMode>RW</AccessMode>
+    <pPort>Device</pPort>
+    <Sign>Unsigned</Sign>
+    <Endianess>BigEndian</Endianess>
+  </IntReg>
+
+  <Boolean Name="GammaSRGB" NameSpace="Custom">
+    <ToolTip>RGB8 and Mono8: encode with the sRGB curve, as monitors and image files expect. Off: values proportional to light.</ToolTip>
+    <pValue>GammaSRGBReg</pValue>
+  </Boolean>
+
+  <IntReg Name="GammaSRGBReg">
+    <Address>0x10060</Address>
+    <Length>4</Length>
+    <AccessMode>RW</AccessMode>
+    <pPort>Device</pPort>
     <Sign>Unsigned</Sign>
     <Endianess>BigEndian</Endianess>
   </IntReg>
@@ -230,6 +326,10 @@
     </EnumEntry>
     <EnumEntry Name="BayerGR8" NameSpace="Standard">
       <Value>0x01080008</Value>
+    </EnumEntry>
+    <EnumEntry Name="RGB8" NameSpace="Standard">
+      <ToolTip>Color image from the FPGA's image pipeline (needs TestPattern Off on the FPGA).</ToolTip>
+      <Value>0x02180014</Value>
     </EnumEntry>
     <pValue>PixelFormatReg</pValue>
   </Enumeration>

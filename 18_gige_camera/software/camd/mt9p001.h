@@ -10,6 +10,16 @@
  * width in rows and SO = 398 the shutter overhead (no binning). HBmin is
  * measured on the board rather than taken from the datasheet: source_fpga.c
  * reads the line period of a full-width frame at start-up.
+ *
+ * Binning (2 or 4) reads the same field of view with 1/2 or 1/4 of the
+ * columns and rows, which is what raises the frame rate: W and H above are
+ * the output sizes. Columns are always binned (averaged), which costs
+ * nothing. Rows are binned too, or only skipped:
+ *   HBmin = 346 * (Row_Bin + 1) + 64 + 40 / (Column_Bin + 1)
+ *   SO    = 208 * (Row_Bin + 1) + 190
+ * so binned rows are longer (less aliasing and noise, lower frame rate)
+ * than skipped ones. Line periods measured on the board at full width, in
+ * PIXCLKs: 2x 2848 binned, 2156 skipped; 4x 3564 binned, 1488 skipped.
  */
 #ifndef MT9P001_H
 #define MT9P001_H
@@ -33,6 +43,9 @@
 #define MT9P001_SHUTTER_LOWER   0x09
 #define MT9P001_PIXEL_CLOCK     0x0A
 #define MT9P001_RESTART         0x0B
+#define MT9P001_PLL_CONTROL     0x10
+#define MT9P001_PLL_CONFIG_1    0x11    /* M << 8 | (N - 1) */
+#define MT9P001_PLL_CONFIG_2    0x12    /* P1 - 1 */
 #define MT9P001_READ_MODE_1     0x1E
 #define MT9P001_READ_MODE_2     0x20
 #define MT9P001_ROW_ADDR_MODE   0x22
@@ -48,14 +61,23 @@
 #define MT9P001_TEST_RED        0xA2
 #define MT9P001_TEST_BLUE       0xA3
 
-/* Output_Control: Chip_Enable, slowest DOUT edges (bits 12:10 = 0), PIXCLK
- * edges at the default (bits 9:7 = 7). Rev C of the datasheet does not
- * document bits 12:7; MT9P031-family sensors use them for the output and
- * PIXCLK slew rates. On the D5M + JP1, any faster DOUT setting glitched
- * LINE_VALID/PIXCLK in every frame when all 12 lines switch together
- * (measured 2026-10-26 with the 0xFFF color field: doc/README.md, M2). */
-#define MT9P001_OUTPUT_CONTROL_RUN      0x0382
+/* Output_Control: Chip_Enable, and the slew rates of DOUT (bits 12:10) and
+ * PIXCLK (bits 9:7), 0 slowest to 7 fastest. Rev C of the datasheet does not
+ * document bits 12:7; MT9P031-family sensors use them this way.
+ *
+ * The FPGA samples the bus with its own clock, phase-aligned by camd (see
+ * hdl/d5m_capture.vhd), so PIXCLK itself is only observed and gets slow
+ * edges: fast ones coupled into LINE_VALID on the D5M's ribbon cable when
+ * PIXCLK still was the capture clock (2026-10-26). DOUT needs fast edges at
+ * 96 MHz: mt9p001_output_slew() changes the default, and camd --sensor-test
+ * prints the width of the data eye for each setting. */
+#define MT9P001_OUTPUT_CONTROL_CHIP_ENABLE 0x0002
+#define MT9P001_DOUT_SLEW_DEFAULT       7
+#define MT9P001_PIXCLK_SLEW_DEFAULT     2
 #define MT9P001_SYNCHRONIZE_CHANGES     0x0001
+#define MT9P001_PLL_OFF                 0x0050   /* PLL_Control at reset */
+#define MT9P001_PLL_POWER               0x0001
+#define MT9P001_PLL_USE                 0x0002
 #define MT9P001_INVERT_PIXEL_CLOCK      0x8000
 #define MT9P001_READ_MODE_2_DEFAULT     0x0040   /* Row_BLC on */
 #define MT9P001_MIRROR_ROW              0x8000
@@ -82,24 +104,35 @@
 #define MT9P001_ACTIVE_WIDTH        2592
 #define MT9P001_ACTIVE_HEIGHT       1944
 
-#define MT9P001_SHUTTER_OVERHEAD    398
+/* Binning 4: the image is at most this high, not 1944 / 4 = 486 (see
+ * ROW_START_ADJUST in mt9p001.c). */
+#define MT9P001_BIN4_HEIGHT_MAX     484
+#define MT9P001_GAIN_MAX            (15.75 * 16)    /* analog x digital */
+
+#define MT9P001_SHUTTER_OVERHEAD    398     /* no row binning */
+#define MT9P001_ROW_BIN_HB          346     /* HBmin and ... */
+#define MT9P001_ROW_BIN_SO          208     /* ... SO grow by this per binned row */
 #define MT9P001_HB_MAX              4096    /* Horizontal_Blank + 1 */
 #define MT9P001_VB_MIN              9       /* Vertical_Blank + 1 */
 #define MT9P001_VB_MAX              2048
 #define MT9P001_HBMIN_DEFAULT       450     /* until measured */
 
 struct mt9p001_mode {
-    uint32_t width, height, offset_x, offset_y;   /* kept image, upright (mirrored) */
+    uint32_t width, height, offset_x, offset_y;   /* kept image, upright (mirrored),
+                                                     in output (binned) pixels */
+    uint32_t binning;                             /* 1, 2 or 4 (0 counts as 1) */
+    int      skip_rows;                           /* binning: skip rows, don't bin them */
     double   frame_rate;                          /* requested, Hz */
     double   exposure_us;                         /* requested */
-    double   gain;                                /* green, 1.0 .. 15.75 */
+    double   gain;                                /* green, 1.0 .. 15.75 (analog only) */
     double   wb_red, wb_blue;                     /* red, blue gain / green gain */
     double   pixclk_hz;
-    uint32_t hb_min;                              /* HBmin in ACLKs */
+    uint32_t hb_min;                              /* HBmin without binning */
 };
 
 struct mt9p001_regs {
     uint16_t row_start, column_start, row_size, column_size;
+    uint16_t row_addr_mode, column_addr_mode;     /* skip and bin */
     uint16_t horz_blank, vert_blank, shutter_upper, shutter_lower;
     uint16_t gain_green, gain_red, gain_blue;
     /* What the registers give: */
@@ -110,12 +143,23 @@ struct mt9p001_regs {
 /* Pure: register values for a mode (frame rate and exposure clamped to what
  * the sensor can do; the exposure never extends the frame). */
 void   mt9p001_compute(const struct mt9p001_mode *m, struct mt9p001_regs *r);
-double mt9p001_max_frame_rate(uint32_t width, uint32_t height, double pixclk_hz,
-                              uint32_t hb_min);
+/* The highest frame rate of a mode (its frame_rate and exposure are ignored). */
+double mt9p001_max_frame_rate(const struct mt9p001_mode *m);
+
+/* PLL: fPIXCLK = fXCLKIN * M / (N * P1), with fXCLKIN / N within 2 to
+ * 13.5 MHz and the VCO (fXCLKIN * M / N) within 180 to 360 MHz (datasheet,
+ * "PLL-Generated Master Clock"). Finds the factors closest to pixclk_hz and
+ * returns the clock they give, or 0 if none is within 1 %. */
+struct mt9p001_pll {
+    unsigned m, n, p1;
+};
+double mt9p001_pll(double xclkin_hz, double pixclk_hz, struct mt9p001_pll *pll);
 
 /* I2C. All return 0, or -1 if the sensor did not acknowledge. */
 int mt9p001_probe(struct i2c_bus *bus, uint16_t *chip_version);
-int mt9p001_setup(struct i2c_bus *bus);           /* once after reset */
+/* Once after reset. pixclk_hz == xclkin_hz runs the sensor from XCLKIN
+ * directly; anything else through its PLL (-1 if the PLL cannot make it). */
+int mt9p001_setup(struct i2c_bus *bus, double xclkin_hz, double pixclk_hz);
 int mt9p001_apply(struct i2c_bus *bus, const struct mt9p001_regs *r);
 /* Shutter and gains only, from the next frame on, without a restart (auto
  * exposure: no frame is lost or torn). */
@@ -126,5 +170,13 @@ int mt9p001_set_exposure(struct i2c_bus *bus, const struct mt9p001_regs *r);
  * Row_Black_Target) and the default black offset are switched off while it
  * is on. */
 int mt9p001_color_field(struct i2c_bus *bus, int on, uint16_t value);
+/* Color field with one value per Bayer colour: neighbours differ, so the
+ * data lines switch at every pixel (for the sampling phase, see
+ * source_fpga.c). */
+int mt9p001_test_colors(struct i2c_bus *bus, uint16_t green, uint16_t red, uint16_t blue);
+/* Slew rates (0..7) used from the next mt9p001_setup on. */
+void mt9p001_output_slew(unsigned dout, unsigned pixclk);
+/* The gain a gain register value gives (analog x digital). */
+double mt9p001_gain_value(uint16_t code);
 
 #endif /* MT9P001_H */

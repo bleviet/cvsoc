@@ -4,12 +4,14 @@
 Used by the camd tests and as a debugging tool. It is not a replacement for
 Aravis, which is the M1 acceptance client.
 
+  python3 client/gev.py discover                       # search every interface
   python3 client/gev.py --host 127.0.0.1 discover
   python3 client/gev.py --host 127.0.0.1 xml > camera.xml
   python3 client/gev.py --host 127.0.0.1 grab --frames 3 --save frame.pgm
 """
 
 import argparse
+import select
 import socket
 import struct
 import sys
@@ -28,7 +30,7 @@ ACCESS_DENIED = 0x8006
 BUSY = 0x8007
 
 BS_CCP, BS_HEARTBEAT, BS_FIRST_URL = 0x0A00, 0x0938, 0x0200
-BS_SCP0, BS_SCPS0, BS_SCDA0 = 0x0D00, 0x0D04, 0x0D18
+BS_SCP0, BS_SCPS0, BS_SCDA0, BS_SCSP0 = 0x0D00, 0x0D04, 0x0D18, 0x0D1C
 CCP_CONTROL = 0x2
 
 REG = dict(WIDTH_MAX=0x10000, HEIGHT_MAX=0x10004, WIDTH=0x10008, HEIGHT=0x1000C,
@@ -36,9 +38,12 @@ REG = dict(WIDTH_MAX=0x10000, HEIGHT_MAX=0x10004, WIDTH=0x10008, HEIGHT=0x1000C,
            PAYLOAD_SIZE=0x1001C, ACQ_MODE=0x10020, ACQ_START=0x10024,
            ACQ_STOP=0x10028, FRAME_RATE=0x1002C, TEST_PATTERN=0x10030,
            TL_PARAMS_LOCKED=0x10034, FRAMES_SENT=0x10038, FRAME_RATE_MAX=0x1003C,
-           CAPTURE_OVERFLOWS=0x10040, CAPTURE_BAD_FRAMES=0x10044)
+           CAPTURE_OVERFLOWS=0x10040, CAPTURE_BAD_FRAMES=0x10044,
+           BINNING=0x10048, BINNING_SKIP_ROWS=0x1004C,
+           SENSOR_WIDTH=0x10050, SENSOR_HEIGHT=0x10054,
+           DIGITAL_BINNING=0x10058, COLOR_CORRECTION=0x1005C, GAMMA_SRGB=0x10060)
 
-MONO8, BAYER_GR8 = 0x01080001, 0x01080008
+MONO8, BAYER_GR8, RGB8 = 0x01080001, 0x01080008, 0x02180014
 
 
 class GevError(Exception):
@@ -49,6 +54,89 @@ class GevError(Exception):
 
 def cstr(raw):
     return raw.split(b"\0", 1)[0].decode(errors="replace")
+
+
+def parse_discovery(data):
+    """Fields of a discovery ack payload (bootstrap registers 0 to 0xF8)."""
+    version, mode, mac_hi, mac_lo = struct.unpack(">IIII", data[0:16])
+    return {
+        "version": f"{version >> 16}.{version & 0xFFFF}",
+        "device_mode": mode,
+        "mac": f"{mac_hi:04x}{mac_lo:08x}",
+        "ip": socket.inet_ntoa(data[0x24:0x28]),
+        "mask": socket.inet_ntoa(data[0x34:0x38]),
+        "manufacturer": cstr(data[0x48:0x68]),
+        "model": cstr(data[0x68:0x88]),
+        "device_version": cstr(data[0x88:0xA8]),
+        "info": cstr(data[0xA8:0xD8]),
+        "serial": cstr(data[0xD8:0xE8]),
+        "user_name": cstr(data[0xE8:0xF8]),
+    }
+
+
+def local_ips():
+    """IPv4 addresses of this PC's network interfaces (best effort, no loopback)."""
+    ips = set()
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ips.add(info[4][0])
+    except OSError:
+        pass
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        probe.connect(("192.0.2.1", 9))           # no packet is sent
+        ips.add(probe.getsockname()[0])
+    except OSError:
+        pass
+    finally:
+        probe.close()
+    return sorted(ip for ip in ips if not ip.startswith("127.") and ip != "0.0.0.0")
+
+
+def discover_all(port=GVCP_PORT, timeout=1.0):
+    """Broadcast a discovery command on every interface.
+
+    Returns one dict per camera (see parse_discovery) with two more keys:
+    "addr", the address the ack came from, and "local_ip", the interface it
+    arrived on ("" if unknown). A camera only shows up if its address is in
+    the subnet of one of this PC's interfaces.
+    """
+    pkt = struct.pack(">BBHHH", 0x42, 0x11, DISCOVERY, 0, 0xFFFF)
+    socks = []
+    for ip in [""] + local_ips():
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            s.bind((ip, 0))
+            s.sendto(pkt, ("255.255.255.255", port))
+            socks.append((ip, s))
+        except OSError:
+            s.close()
+    found = {}
+    deadline = time.monotonic() + timeout
+    try:
+        while socks:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            ready, _, _ = select.select([s for _, s in socks], [], [], left)
+            for ip, s in socks:
+                if s not in ready:
+                    continue
+                try:
+                    data, addr = s.recvfrom(2048)
+                except OSError:
+                    continue
+                if len(data) < 8 + 0xF8 or struct.unpack(">HH", data[:4]) != (SUCCESS, DISCOVERY + 1):
+                    continue
+                cam = parse_discovery(data[8:])
+                cam.update(addr=addr[0], local_ip=ip)
+                if ip or addr[0] not in found:
+                    found[addr[0]] = cam
+    finally:
+        for _, s in socks:
+            s.close()
+    return list(found.values())
 
 
 class Gvcp:
@@ -84,20 +172,7 @@ class Gvcp:
         status, data = self.command(DISCOVERY)
         if status != SUCCESS:
             raise GevError(status, "discovery")
-        version, mode, mac_hi, mac_lo = struct.unpack(">IIII", data[0:16])
-        return {
-            "version": f"{version >> 16}.{version & 0xFFFF}",
-            "device_mode": mode,
-            "mac": f"{mac_hi:04x}{mac_lo:08x}",
-            "ip": socket.inet_ntoa(data[0x24:0x28]),
-            "mask": socket.inet_ntoa(data[0x34:0x38]),
-            "manufacturer": cstr(data[0x48:0x68]),
-            "model": cstr(data[0x68:0x88]),
-            "device_version": cstr(data[0x88:0xA8]),
-            "info": cstr(data[0xA8:0xD8]),
-            "serial": cstr(data[0xD8:0xE8]),
-            "user_name": cstr(data[0xE8:0xF8]),
-        }
+        return parse_discovery(data)
 
     def read_regs(self, *addrs):
         status, data = self.command(READREG, b"".join(struct.pack(">I", a) for a in addrs))
@@ -217,7 +292,7 @@ def stop_stream(gvcp):
 def main():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--host", required=True)
+    p.add_argument("--host", help="camera address (discover: omit to search every interface)")
     p.add_argument("--port", type=int, default=GVCP_PORT)
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("discover")
@@ -227,6 +302,18 @@ def main():
     g.add_argument("--packet-size", type=int, default=1500)
     g.add_argument("--save", help="write the last frame as a PGM file")
     args = p.parse_args()
+
+    if not args.host:
+        if args.cmd != "discover":
+            p.error("--host is required")
+        cams = discover_all(args.port)
+        for cam in cams:
+            print(f"{cam['addr']:15} {cam['manufacturer']} {cam['model']} "
+                  f"serial {cam['serial']} (via {cam['local_ip'] or 'default route'})")
+        if not cams:
+            print(f"no camera answered; searched from {', '.join(local_ips()) or 'no interface'}",
+                  file=sys.stderr)
+        return
 
     gvcp = Gvcp(args.host, args.port)
     if args.cmd == "discover":
