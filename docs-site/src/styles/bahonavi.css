@@ -1,0 +1,124 @@
+/* bahonavi look for Starlight (same tokens as the homelab dashboard).
+   Brand colours (#ff512f -> #dd2476) are the same in both themes. */
+
+@font-face {
+  font-family: "Manrope";
+  src: url("/fonts/manrope-latin-wght-normal.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("/fonts/space-grotesk-latin-wght-normal.woff2") format("woff2");
+  font-weight: 300 700;
+  font-display: swap;
+}
+
+:root {
+  --bn-brand: #ff512f;
+  --bn-brand-2: #dd2476;
+  --bn-grad: linear-gradient(135deg, #ff512f 0%, #dd2476 100%);
+  --sl-font: "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --bn-font-display: "Space Grotesk", var(--sl-font);
+  --sl-content-width: 50rem;
+
+  /* dark theme (bahonavi --bg #050811, --bg-card #0c1123, --text #d4deee, --accent #00f2fe) */
+  --sl-color-accent-low: #07263a;
+  --sl-color-accent: #00c8e6;
+  --sl-color-accent-high: #b8f6ff;
+  --sl-color-white: #ffffff;
+  --sl-color-gray-1: #d4deee;
+  --sl-color-gray-2: #b3c1d6;
+  --sl-color-gray-3: #7a8fa8;
+  --sl-color-gray-4: #4b5c76;
+  --sl-color-gray-5: #222d47;
+  --sl-color-gray-6: #0c1123;
+  --sl-color-black: #050811;
+}
+
+/* light theme (bahonavi --bg #e8ecf5, --bg-card #f1f4fb, --text #0d1120, --muted #3d5370, --accent #006ea3) */
+:root[data-theme="light"] {
+  --sl-color-accent-low: #d3e8f3;
+  --sl-color-accent: #006ea3;
+  --sl-color-accent-high: #00405f;
+  --sl-color-white: #0d1120;
+  --sl-color-gray-1: #1b2840;
+  --sl-color-gray-2: #3d5370;
+  --sl-color-gray-3: #5c7190;
+  --sl-color-gray-4: #8798b2;
+  --sl-color-gray-5: #c9d2e2;
+  --sl-color-gray-6: #e8ecf5;
+  --sl-color-gray-7: #f1f4fb;
+  --sl-color-black: #f8fafd;
+}
+
+/* Headings and the site title in the display font. */
+h1, h2, h3, h4, .site-title {
+  font-family: var(--bn-font-display);
+  letter-spacing: -0.01em;
+}
+.site-title {
+  font-weight: 700;
+  color: var(--sl-color-white);
+}
+
+/* A thin brand gradient under the header, like the dashboard. */
+header.header {
+  border-bottom: 0;
+  box-shadow: inset 0 -3px 0 0 transparent;
+  background-image: var(--bn-grad);
+  background-size: 100% 3px;
+  background-position: bottom;
+  background-repeat: no-repeat;
+}
+
+/* The page title gets the brand gradient underline. */
+.content-panel h1#_top {
+  padding-bottom: 0.4rem;
+  background-image: var(--bn-grad);
+  background-size: 4rem 3px;
+  background-position: left bottom;
+  background-repeat: no-repeat;
+}
+
+/* Diagrams: centred, never wider than the column, a soft card frame. */
+.sl-markdown-content img[src$=".drawio.svg"] {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 1.5rem auto;
+  border-radius: 0.75rem;
+  border: 1px solid var(--sl-color-gray-5);
+  box-shadow: 0 0.5rem 1.6rem rgba(13, 17, 32, 0.06);
+}
+/* Diagrams have a light background; give them a light frame in dark mode too. */
+:root[data-theme="dark"] .sl-markdown-content img[src$=".drawio.svg"] {
+  border-color: #2a3654;
+}
+
+/* Tables: readable, zebra rows. */
+.sl-markdown-content table {
+  display: table;
+  width: 100%;
+  font-size: 0.92em;
+}
+.sl-markdown-content tbody tr:nth-child(even) {
+  background: color-mix(in srgb, var(--sl-color-gray-6) 55%, transparent);
+}
+
+/* Inline code in the accent colour, like the IP badges on the dashboard. */
+.sl-markdown-content :not(pre) > code {
+  color: var(--sl-color-accent-high);
+  background: var(--sl-color-accent-low);
+  border: 1px solid color-mix(in srgb, var(--sl-color-accent) 25%, transparent);
+  border-radius: 6px;
+  padding: 0.05em 0.35em;
+}
+
+/* Current page in the sidebar: brand gradient marker. */
+.sidebar-content a[aria-current="page"] {
+  background: var(--sl-color-accent-low);
+  color: var(--sl-color-white);
+  box-shadow: inset 3px 0 0 0 var(--bn-brand-2);
+  font-weight: 600;
+}

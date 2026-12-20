@@ -1,0 +1,21 @@
+---
+// Starlight's ThemeProvider with one change: a first visit gets the light
+// theme (Starlight would follow the system setting). The picker stores
+// "light", "dark", or "" for Auto; null means the visitor never chose.
+---
+
+{/* Inlined to avoid a flash of the wrong theme. */}
+<script is:inline>
+	(() => {
+		const key = 'starlight-theme';
+		let stored = null;
+		try { stored = localStorage.getItem(key); } catch (e) { /* private mode */ }
+		if (stored === null) {
+			stored = 'light';
+			try { localStorage.setItem(key, 'light'); } catch (e) { /* private mode */ }
+		}
+		const theme =
+			stored || (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script>

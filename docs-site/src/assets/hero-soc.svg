@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 400" fill="none">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff512f"/><stop offset="1" stop-color="#dd2476"/></linearGradient>
+    <linearGradient id="c" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4facfe"/><stop offset="1" stop-color="#00f2fe"/></linearGradient>
+    <radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#dd2476" stop-opacity=".35"/><stop offset="1" stop-color="#dd2476" stop-opacity="0"/></radialGradient>
+    <pattern id="lut" width="22" height="22" patternUnits="userSpaceOnUse"><rect x="3" y="3" width="15" height="15" rx="3" fill="#1a2444" stroke="#2b3a63"/></pattern>
+  </defs>
+  <ellipse cx="220" cy="200" rx="210" ry="190" fill="url(#glow)"/>
+  <!-- pins -->
+  <g stroke="url(#g)" stroke-width="5" stroke-linecap="round" opacity=".9">
+    <path d="M110 40v26M150 40v26M190 40v26M230 40v26M270 40v26M310 40v26M350 40v26"/>
+    <path d="M110 334v26M150 334v26M190 334v26M230 334v26M270 334v26M310 334v26M350 334v26"/>
+    <path d="M50 110h26M50 150h26M50 190h26M50 230h26M50 270h26M50 310h26"/>
+    <path d="M364 110h26M364 150h26M364 190h26M364 230h26M364 270h26M364 310h26"/>
+  </g>
+  <!-- package -->
+  <rect x="76" y="66" width="288" height="268" rx="26" fill="#0c1123" stroke="url(#g)" stroke-width="4"/>
+  <!-- FPGA fabric -->
+  <rect x="98" y="90" width="148" height="220" rx="12" fill="#0f1730" stroke="#2b3a63"/>
+  <rect x="104" y="114" width="136" height="190" fill="url(#lut)"/>
+  <g fill="url(#c)">
+    <rect x="129" y="139" width="15" height="15" rx="3"/><rect x="173" y="161" width="15" height="15" rx="3"/>
+    <rect x="151" y="205" width="15" height="15" rx="3"/><rect x="217" y="183" width="15" height="15" rx="3"/>
+    <rect x="107" y="249" width="15" height="15" rx="3"/><rect x="195" y="271" width="15" height="15" rx="3"/>
+  </g>
+  <path d="M144 146h36v22M188 168h36v22M166 212v-22h58M122 256h36v-36M202 278v-58" stroke="#00f2fe" stroke-width="2" stroke-linecap="round" opacity=".7"/>
+  <text x="106" y="106" fill="#7a8fa8" font-family="Space Grotesk, sans-serif" font-size="12" font-weight="600" letter-spacing="2">FPGA FABRIC</text>
+  <!-- HPS -->
+  <rect x="260" y="90" width="82" height="220" rx="12" fill="#13102a" stroke="#3a2450"/>
+  <text x="268" y="106" fill="#7a8fa8" font-family="Space Grotesk, sans-serif" font-size="12" font-weight="600" letter-spacing="2">HPS</text>
+  <rect x="270" y="118" width="62" height="54" rx="9" fill="url(#g)"/>
+  <rect x="270" y="182" width="62" height="54" rx="9" fill="url(#g)"/>
+  <text x="301" y="151" fill="#fff" font-family="Space Grotesk, sans-serif" font-size="16" font-weight="700" text-anchor="middle">A9</text>
+  <text x="301" y="215" fill="#fff" font-family="Space Grotesk, sans-serif" font-size="16" font-weight="700" text-anchor="middle">A9</text>
+  <rect x="270" y="246" width="62" height="52" rx="9" fill="#1b1838" stroke="#4b3a6e"/>
+  <text x="301" y="277" fill="#b3c1d6" font-family="Space Grotesk, sans-serif" font-size="12" font-weight="600" text-anchor="middle">DDR3</text>
+  <!-- bridges -->
+  <g stroke="url(#g)" stroke-width="3" stroke-linecap="round">
+    <path d="M246 150h14M246 200h14M246 250h14"/>
+  </g>
+  <g fill="#dd2476"><circle cx="246" cy="150" r="3.5"/><circle cx="246" cy="200" r="3.5"/><circle cx="246" cy="250" r="3.5"/></g>
+</svg>

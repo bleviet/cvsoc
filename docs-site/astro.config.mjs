@@ -1,0 +1,69 @@
+// Starlight site for the cvsoc tutorial series.
+// Content comes from ../docs and ../<project>/doc (copied by
+// scripts/prepare-content.mjs); the page list and sidebar come from pages.mjs.
+import { defineConfig } from "astro/config";
+import starlight from "@astrojs/starlight";
+import { pages, sections } from "./pages.mjs";
+
+// GitHub Pages serves the site at https://bleviet.github.io/cvsoc/.
+// Override both for another host, e.g. DOCS_SITE=https://docs.example.com DOCS_BASE=/
+const site = process.env.DOCS_SITE ?? "https://bleviet.github.io";
+const base = process.env.DOCS_BASE ?? "/cvsoc";
+
+const sidebarFor = (section) =>
+  section.groups.map((group) => {
+    const items = pages
+      .filter((p) => p.section === section.id && p.group === group.id)
+      .map((p) => ({ slug: `${p.section}/${p.slug}`, label: p.label }));
+    if (section.id === "reference" && group.id === "projects") {
+      // Project READMEs that are tutorials are listed here as well.
+      for (const p of pages.filter((p) => p.alsoInProjects)) {
+        items.push({ slug: `${p.section}/${p.slug}`, label: p.alsoInProjects });
+      }
+      items.sort((a, b) => a.label.localeCompare(b.label, "en", { numeric: true }));
+    }
+    return { label: group.label, collapsed: group.collapsed ?? section.id !== "tutorials", items };
+  });
+
+export default defineConfig({
+  site,
+  base,
+  // No telemetry, no requests to other sites at run time: fonts, search and
+  // the diagram renderer are all served from the site itself.
+  telemetry: false,
+  integrations: [
+    starlight({
+      title: "cvsoc",
+      description:
+        "Cyclone V SoC on the DE10-Nano, step by step: VHDL, Nios II and Nios V, ARM HPS bare metal, Linux, Zephyr, secure boot, OTA and OPC UA.",
+      logo: { src: "./src/logo.svg", alt: "cvsoc" },
+      favicon: "/favicon.svg",
+      customCss: ["./src/styles/bahonavi.css", "./src/styles/cvsoc.css"],
+      social: [{ icon: "github", label: "GitHub", href: "https://github.com/bleviet/cvsoc" }],
+      components: {
+        // Light by default; the theme picker still offers Dark and Auto.
+        ThemeProvider: "./src/components/ThemeProvider.astro",
+        // Adds the Mermaid renderer (loaded only on pages with a diagram).
+        Head: "./src/components/Head.astro",
+      },
+      tableOfContents: { minHeadingLevel: 2, maxHeadingLevel: 3 },
+      pagination: true,
+      lastUpdated: false,
+      sidebar: [
+        {
+          label: "Start",
+          items: [
+            { label: "Overview", link: "/" },
+            { label: "Learning path", link: "/#learning-path" },
+          ],
+        },
+        ...sections.map((s) => ({
+          label: s.label,
+          // Only the tutorials are open; Starlight opens the group of the current page.
+          collapsed: s.id !== "tutorials",
+          items: sidebarFor(s),
+        })),
+      ],
+    }),
+  ],
+});

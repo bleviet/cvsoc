@@ -1,0 +1,51 @@
+---
+title: cvsoc
+description: Cyclone V SoC on the DE10-Nano, step by step, from a blinking LED to secure boot, OTA updates and OPC UA.
+template: splash
+editUrl: false
+hero:
+  title: Cyclone V SoC, <span class="grad">one phase at a time</span>
+  tagline: A hands-on series for the Terasic DE10-Nano. Start with pure VHDL, add Nios II, Nios V and the dual Cortex-A9, then boot Linux and Zephyr and go all the way to secure boot, network field updates and OPC UA. Every step is scripted, from the command line.
+  image:
+    file: ../../assets/hero-soc.svg
+    alt: A Cyclone V SoC with FPGA fabric and a dual-core ARM hard processor system.
+  actions:
+    - text: Start with Phase 0
+      link: "{{BASE}}/tutorials/phase0-led-blinking/"
+      icon: right-arrow
+    - text: Set up the toolchain
+      link: "{{BASE}}/tutorials/docker-dev-environment/"
+      variant: minimal
+    - text: GitHub
+      link: https://github.com/bleviet/cvsoc
+      icon: external
+      variant: minimal
+---
+
+import Quadrants from "../../components/Quadrants.astro";
+import PhaseMatrix from "../../components/PhaseMatrix.astro";
+
+<div class="stat-row not-content">
+  <div><strong>12</strong><span>phases</span></div>
+  <div><strong>20</strong><span>projects</span></div>
+  <div><strong>2</strong><span>soft CPUs: Nios II & Nios V/m</span></div>
+  <div><strong>2×</strong><span>ARM Cortex-A9 hard cores</span></div>
+</div>
+
+## Four ways to read
+
+The pages are sorted by what you need right now, following the [Diátaxis](https://diataxis.fr/) framework. **Tutorials** teach you by building. **How-to guides** solve a problem you already have. **Explanations** say why things work. **Reference** is for looking things up.
+
+<Quadrants />
+
+## Learning path
+
+Each phase builds on the one before it. Every row lists the tutorial to follow, the explanation behind it, the how-to guides for when something goes wrong, and the project's own README.
+
+<PhaseMatrix />
+
+## Before you start
+
+- **Board:** Terasic DE10-Nano (Cyclone V SE `5CSEBA6U23I7`) with its USB-Blaster II cable and a micro-SD card.
+- **Host:** Linux or Windows with WSL2. Quartus runs locally or in the `cvsoc/quartus` Docker image; see [Docker dev environment]({{BASE}}/tutorials/docker-dev-environment/).
+- **Knowledge:** some VHDL helps. Everything else is introduced when it first comes up.
