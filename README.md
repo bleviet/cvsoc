@@ -10,7 +10,7 @@ Got some VHDL know-how and a burning desire to learn more? You're in for a treat
 
 All documentation in this repository follows the **[Diátaxis Framework](docs/README.md)**, separating **Tutorials** (learning by doing), **Explanations** (deep architectural understanding), **How-To Guides** (solving specific problems), and **Reference** (fast factual lookup).
 
-👉 **[Browse the Full Documentation Hub (`docs/README.md`)](docs/README.md)**
+👉 **[Read the documentation website](https://bleviet.github.io/cvsoc/)** (search, learning path, diagrams) or **[browse the hub in the repo (`docs/README.md`)](docs/README.md)**
 
 | Phase / Topic | Project Folder(s) | 🎓 Tutorial (Step-by-Step) | 🧠 In-Depth Explanation ("Why & How") | 🛠️ How-To Guides (Problem-Solving) |
 | :--- | :--- | :--- | :--- | :--- |

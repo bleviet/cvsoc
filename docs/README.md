@@ -2,6 +2,8 @@
 
 Welcome to the documentation for **`cvsoc`** — a hands-on engineering series for mastering Intel/Altera **Cyclone V SoC** development on the **Terasic DE10-Nano** board.
 
+The same pages are published with search and a learning-path overview at **<https://bleviet.github.io/cvsoc/>** (built from `docs-site/`).
+
 This documentation is structured according to the **[Diátaxis Framework](https://diataxis.fr/)**, which organizes technical documentation into four distinct quadrants based on what you need right now:
 
 ```

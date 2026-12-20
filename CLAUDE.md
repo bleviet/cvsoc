@@ -63,3 +63,4 @@ To run one test file, run its script directly (e.g. `cd 11_ethernet_hps_led/clie
 - EditorConfig: LF line endings, final newline, 2-space indent for VHDL/Verilog, tabs in Makefiles.
 - Commits use Conventional Commits, with the project directory as the scope: `feat(17_opcua_hps_led): ...`, `fix(10_linux_led): ...`, `docs(howto): ...`, `refactor(common): ...`.
 - Docs follow Diátaxis. Repo-wide docs go in `docs/`, named `tutorial_*`, `explanation_*`, `howto_*`, or as references (`command-reference.md`, `project_dependencies.md`). Per-project docs go in `<project>/doc/`. When you add a phase, update the tables in `README.md` and `docs/README.md` and the dependency table. Design plans live in `docs/plans/` and `docs/superpowers/`.
+- The docs website (`docs-site/`, Starlight) publishes `docs/` and `<project>/doc/`. Every new Markdown file there must be added to `docs-site/pages.mjs` (or its `excluded` list), or `npm run build` fails; see `docs-site/README.md`.
