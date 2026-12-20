@@ -894,7 +894,22 @@ comes, and offers the pipeline's settings (digital binning, color
 correction, sRGB gamma). With `BayerGR8` it demosaics in the page (bilinear,
 or one pixel per 2x2 cell), or shows the raw values in grey. It applies the same display curve as
 the HDMI preview, saves the view as a PNG, and shows the raw value under the
-pointer. For a fluid image pick binning 2 or 4 (see
+pointer. The page follows the bahonavi design system (dark first, a light theme
+on the sun button) and never scrolls: the settings are three tabs
+(Capture, Region, Display; `#region` in the address opens one), and the
+stream's figures are one line under the image. Camera settings go to
+the camera as they change (a choice at once, a number when it is entered;
+quick changes in a row make one restart of the stream), and the line
+under the tabs says what happened;
+the display settings act at once and stay in the browser. The region is
+drawn to scale inside the full field of view and can be dragged. Over the
+image: status, frame rate, size and format, and buttons for fit or 1:1,
+mirror and full screen. Keys: Space starts or stops, F fits, M mirrors,
+S saves, C hides the controls. Fault counters turn red for 30 s after
+they grow. The fonts come from Google Fonts; offline the page falls back
+to the system's.
+
+For a fluid image pick binning 2 or 4 (see
 [Binning](#binning-the-full-field-of-view-at-a-higher-frame-rate)).
 
 Two corrections happen in the page only (`BayerGR8` and `Mono8` views), on the light values (above the

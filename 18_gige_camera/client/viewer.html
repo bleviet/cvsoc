@@ -1,183 +1,503 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>cvsoc camera viewer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap">
 <style>
+  /* bahonavi tokens: dark first, light as an override. */
   :root {
-    --bg: #15171a; --panel: #1e2125; --line: #33383f; --text: #e6e8eb;
-    --muted: #9aa1ab; --accent: #4c9dff; --warn: #ffb347; --bad: #ff6b6b; --good: #5fd38d;
+    --bg: #050811; --bg-card: #0c1123; --surface: rgba(255,255,255,0.05);
+    --line: rgba(255,255,255,0.08); --text: #d4deee; --muted: #7a8fa8;
+    --accent: #00f2fe; --nav-bg: rgba(5,8,17,0.84); --shadow: 0 20px 60px rgba(0,0,0,0.36);
+    --brand: #ff512f; --brand-2: #dd2476;
+    --grad: linear-gradient(135deg, #ff512f 0%, #dd2476 100%);
+    --node-cyan: #4facfe; --node-pink: #f5576c; --node-purple: #da22ff;
+    --chart-1: #4facfe; --chart-6: #f4a44a; --chart-7: #56d4b0;
+    --chart-grid: rgba(255,255,255,0.06); --chart-axis: rgba(255,255,255,0.12);
+    --hero-glow-1: rgba(255,81,47,0.10); --hero-glow-2: rgba(0,242,254,0.07);
+    --good: var(--chart-7); --warn: var(--chart-6); --bad: var(--node-pink);
+    --on-grad: #fff; --field: rgba(255,255,255,0.04); --frame: #000;
+    --r: 20px; --r-s: 12px; --rail: 348px;
+    --display: "Space Grotesk", system-ui, sans-serif;
+    --body: "Manrope", system-ui, sans-serif;
+    color-scheme: dark;
   }
+  [data-theme="light"] {
+    --bg: #e8ecf5; --bg-card: #f1f4fb; --surface: rgba(0,0,0,0.07);
+    --line: rgba(0,0,0,0.14); --text: #0d1120; --muted: #3d5370;
+    --accent: #006ea3; --nav-bg: rgba(232,236,245,0.93); --shadow: 0 20px 60px rgba(0,0,0,0.12);
+    --node-cyan: #005e9e; --node-pink: #b51c3c; --node-purple: #8a0ea8;
+    --chart-1: #005e9e; --chart-6: #b06000; --chart-7: #1a7a62;
+    --chart-grid: rgba(0,0,0,0.05); --chart-axis: rgba(0,0,0,0.12);
+    --hero-glow-1: rgba(255,81,47,0.09); --hero-glow-2: rgba(0,110,163,0.08);
+    --field: rgba(255,255,255,0.55);
+    color-scheme: light;
+  }
+
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
   body {
-    display: grid; grid-template-columns: 290px 1fr; grid-template-rows: auto 1fr;
-    background: var(--bg); color: var(--text);
-    font: 14px/1.4 system-ui, "Segoe UI", Roboto, sans-serif;
+    display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto;
+    overflow: hidden;
+    color: var(--text); font: 14px/1.6 var(--body);
+    background:
+      radial-gradient(900px 520px at 0% 0%, var(--hero-glow-1), transparent 70%),
+      radial-gradient(900px 620px at 100% 100%, var(--hero-glow-2), transparent 70%),
+      var(--bg);
+    transition: grid-template-columns .28s ease;
   }
+  body.rail-closed { grid-template-columns: 0 minmax(0, 1fr); }
+
+  /* ── Header */
   header {
-    grid-column: 1 / 3; display: flex; align-items: center; gap: 12px;
-    padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--line);
+    grid-column: 1 / 3; display: flex; align-items: center; gap: 14px; padding: 10px 16px;
+    background: var(--nav-bg); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line);
+    position: relative; z-index: 3;
   }
-  header h1 { font-size: 15px; font-weight: 600; margin: 0; }
-  header .where { color: var(--muted); }
-  #status { margin-left: auto; display: flex; align-items: center; gap: 6px; }
-  #dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
-  aside {
-    overflow-y: auto; padding: 12px 14px; background: var(--panel);
-    border-right: 1px solid var(--line);
+  .mark { width: 30px; height: 30px; border-radius: 10px; background: var(--grad); flex: none;
+          display: grid; place-items: center; box-shadow: 0 6px 22px rgba(221,36,118,0.35); }
+  .mark::before { content: ""; width: 12px; height: 12px; border-radius: 50%;
+                  border: 2px solid var(--on-grad); box-shadow: inset 0 0 0 2px transparent; }
+  .title { min-width: 0; }
+  .eyebrow { font: 500 0.66rem/1.2 var(--display); letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); }
+  header h1 { font: 700 1.06rem/1.12 var(--display); letter-spacing: -0.03em; margin: 2px 0 0;
+              white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  header .where { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  header .spacer { flex: 1; }
+  .status { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px 5px 10px; border-radius: 999px;
+            background: var(--surface); border: 1px solid var(--line); font-weight: 500; white-space: nowrap; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); position: relative; flex: none; }
+  [data-status="live"] .dot { background: var(--good); }
+  [data-status="wait"] .dot { background: var(--warn); }
+  [data-status="bad"] .dot { background: var(--bad); }
+  [data-status="live"] .dot::after {
+    content: ""; position: absolute; inset: 0; border-radius: 50%; border: 1px solid var(--good);
+    animation: ripple 1.8s ease-out infinite;
   }
-  fieldset { border: 0; border-top: 1px solid var(--line); margin: 14px 0 0; padding: 10px 0 0; }
-  legend { padding: 0 6px 0 0; color: var(--muted); font-size: 12px;
-           text-transform: uppercase; letter-spacing: .05em; }
-  label { display: block; margin: 8px 0 3px; color: var(--muted); font-size: 12.5px; }
-  label.check { display: flex; align-items: center; gap: 7px; color: var(--text); font-size: 14px; }
-  input, select, button {
-    font: inherit; color: var(--text); background: var(--bg);
-    border: 1px solid var(--line); border-radius: 5px; padding: 5px 8px;
+  @keyframes ripple { from { transform: scale(1); opacity: .9; } to { transform: scale(3.2); opacity: 0; } }
+
+  /* ── Buttons and fields */
+  button, input, select { font: inherit; color: var(--text); }
+  button { cursor: pointer; border: 1px solid var(--line); background: var(--surface); border-radius: var(--r-s);
+           padding: 8px 14px; font-weight: 700; transition: border-color .15s, background .15s, transform .08s, box-shadow .2s; }
+  button:hover:not(:disabled) { border-color: var(--muted); }
+  button:active:not(:disabled) { transform: translateY(1px); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--grad); border-color: transparent; color: var(--on-grad);
+                   box-shadow: 0 10px 30px rgba(221,36,118,0.28); }
+  button.primary:hover:not(:disabled) { box-shadow: 0 12px 36px rgba(221,36,118,0.42); border-color: transparent; }
+  button.icon { width: 36px; height: 36px; padding: 0; display: grid; place-items: center; border-radius: 11px; }
+  button.icon svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8;
+                    stroke-linecap: round; stroke-linejoin: round; }
+  button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  input[type=number], select {
+    width: 100%; background: var(--field); border: 1px solid var(--line); border-radius: 10px;
+    padding: 7px 10px; font-variant-numeric: tabular-nums; transition: border-color .15s;
   }
-  input[type=number], input[type=range], select { width: 100%; }
-  input[type=range] { padding: 0; accent-color: var(--accent); }
-  input[type=checkbox] { width: 15px; height: 15px; accent-color: var(--accent); }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  button { cursor: pointer; }
-  button:hover { border-color: var(--muted); }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #06121f; font-weight: 600; }
-  button:disabled { opacity: .5; cursor: default; }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .buttons { display: flex; gap: 8px; margin-top: 12px; }
-  .buttons button { flex: 1; }
-  dl { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; margin: 0; }
-  dt { color: var(--muted); }
-  dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
-  dd.bad { color: var(--bad); }
-  #message { margin-top: 10px; color: var(--warn); min-height: 1.4em; overflow-wrap: anywhere; }
-  main { position: relative; overflow: auto; display: flex; }
-  main.fit { overflow: hidden; align-items: center; justify-content: center; }
-  canvas { display: block; margin: auto; background: #000; }
-  main.fit canvas { max-width: 100%; max-height: 100%; object-fit: contain; }
-  main:not(.fit) canvas { image-rendering: pixelated; flex: none; }
-  #empty[hidden] { display: none; }    /* display: flex below would keep it visible */
-  #empty { position: absolute; inset: 0; display: flex; align-items: center;
-           justify-content: center; color: var(--muted); pointer-events: none; }
-  #probe { position: absolute; left: 10px; bottom: 10px; padding: 3px 8px; border-radius: 5px;
-           background: rgba(0, 0, 0, .65); font-variant-numeric: tabular-nums; pointer-events: none; }
-  #probe:empty { display: none; }
-  @media (max-width: 760px) {
-    body { grid-template-columns: 1fr; grid-template-rows: auto auto 1fr; }
+  input[type=number]:hover:not(:disabled), select:hover:not(:disabled) { border-color: var(--muted); }
+  input:disabled, select:disabled { opacity: .45; }
+  select option { background: var(--bg-card); color: var(--text); }
+  input[type=range] { width: 100%; accent-color: var(--accent); margin: 2px 0 0; }
+
+  /* A checkbox as a switch */
+  label.switch { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+                 margin-top: 10px; color: var(--text); cursor: pointer; }
+  label.switch small { display: block; color: var(--muted); font-size: 12px; line-height: 1.35; }
+  label.switch input { appearance: none; flex: none; width: 38px; height: 22px; border-radius: 999px; margin: 0;
+                       background: var(--surface); border: 1px solid var(--line); position: relative;
+                       cursor: pointer; transition: background .18s, border-color .18s; }
+  label.switch input::before { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+                               border-radius: 50%; background: var(--muted); transition: transform .18s, background .18s; }
+  label.switch input:checked { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  label.switch input:checked::before { transform: translateX(16px); background: var(--accent); }
+  label.switch:has(input:disabled) { opacity: .45; cursor: default; }
+
+  /* A select as a segmented control */
+  .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; padding: 3px;
+         background: var(--field); border: 1px solid var(--line); border-radius: var(--r-s); }
+  .seg button { border: 0; background: none; padding: 6px 4px; border-radius: 9px; font-weight: 500;
+                color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .seg button:hover:not(:disabled) { color: var(--text); }
+  .seg button[aria-checked="true"] { background: var(--surface); color: var(--text); font-weight: 700;
+                                     box-shadow: inset 0 0 0 1px var(--accent); }
+
+  /* ── The rail of controls: three tabs, each fits the window (no scrolling) */
+  aside { grid-row: 2 / 4; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
+          background: color-mix(in srgb, var(--bg-card) 86%, transparent); border-right: 1px solid var(--line); }
+  body.rail-closed aside { border-right: 0; visibility: hidden; }
+  aside > * { width: var(--rail); }
+  .top { padding: 14px 16px 0; }
+  .cta { display: grid; grid-template-columns: 1fr 44px; gap: 8px; }
+  .cta #startStop { padding: 10px 14px; font: 700 0.98rem var(--display); letter-spacing: -0.01em; }
+  .cta #save { width: 44px; height: auto; }
+  #message { margin-top: 10px; padding: 8px 12px; border-radius: var(--r-s); font-size: 12.5px; line-height: 1.4;
+             color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent);
+             border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent); overflow-wrap: anywhere; }
+  #message:empty { display: none; }
+  .tabs { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 14px; border-bottom: 1px solid var(--line); }
+  .tabs button { position: relative; border: 0; border-radius: 0; background: none; padding: 9px 4px 10px;
+                 font: 500 0.76rem var(--display); letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
+  .tabs button:hover:not(:disabled) { color: var(--text); }
+  .tabs button[aria-selected="true"] { color: var(--text); }
+  .tabs button[aria-selected="true"]::after { content: ""; position: absolute; left: 14px; right: 14px; bottom: -1px;
+                                               height: 2px; border-radius: 2px; background: var(--accent); }
+  .panels { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .panels[hidden], .panel[hidden] { display: none; }
+  .panel { flex: 1; min-height: 0; padding: 4px 16px 14px; overflow: hidden; animation: rise .28s ease both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+  .panel h2 { margin: 16px 0 0; padding-top: 14px; border-top: 1px solid var(--line);
+              font: 500 0.72rem/1.2 var(--display); letter-spacing: 0.18em;
+              text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .panel h2 .tag { margin-left: auto; font: 500 10.5px var(--body); letter-spacing: 0.04em; text-transform: none;
+                   color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+                   padding: 1px 8px; border-radius: 999px; }
+  .field { margin-top: 12px; }
+  .field > label, .field > .label { display: flex; justify-content: space-between; margin-bottom: 5px;
+                                    color: var(--muted); font-size: 12.5px; font-weight: 500; }
+  .field output { color: var(--text); font-variant-numeric: tabular-nums; }
+  .note { margin: 10px 0 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+  .note.first { margin-top: 12px; }
+  .note[hidden] { display: none; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  .grid2.middle { align-items: center; }
+  .grid2.middle .field, .grid2.middle label.switch { margin-top: 10px; }
+
+  /* The region, to scale */
+  #regionMap { --map: 128px; --ar: 1.333; position: relative; width: 100%; max-width: calc(var(--map) * var(--ar));
+               margin: 10px auto 0; border-radius: 10px;
+               border: 1px dashed var(--chart-axis); overflow: hidden;
+               background: repeating-linear-gradient(45deg, transparent 0 7px, var(--chart-grid) 7px 8px); }
+  #regionBox { position: absolute; border: 1.5px solid var(--accent); border-radius: 6px; cursor: grab; touch-action: none;
+               background: color-mix(in srgb, var(--accent) 14%, transparent); min-width: 6px; min-height: 6px;
+               transition: left .12s, top .12s, width .12s, height .12s; }
+  #regionBox:active { cursor: grabbing; transition: none; }
+  #regionMap.stale #regionBox { inset: 0 !important; width: auto !important; height: auto !important;
+                                border-style: dashed; cursor: default; }
+  #regionText { margin-top: 6px; text-align: center; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+  /* What happened to the last change */
+  #applied { display: flex; align-items: center; gap: 8px; padding: 10px 16px 12px; border-top: 1px solid var(--line);
+             color: var(--muted); font-size: 12.5px; }
+  #applied .dot { width: 7px; height: 7px; background: var(--muted); }
+  #applied.busy { color: var(--text); }
+  #applied.busy .dot { background: var(--accent); animation: pulse .9s ease-in-out infinite; }
+  #applied.done { color: var(--good); }
+  #applied.done .dot { background: var(--good); }
+  #applied.failed { color: var(--warn); }
+  #applied.failed .dot { background: var(--warn); }
+  @keyframes pulse { 50% { opacity: .25; } }
+  kbd { font: 500 11px var(--body); padding: 1px 6px; border-radius: 6px; border: 1px solid var(--line);
+        background: var(--field); color: var(--text); }
+  .keys { margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted);
+          font-size: 12px; line-height: 2.1; }
+
+  /* ── Stream figures: one line under the image */
+  #strip { grid-column: 2; grid-row: 3; display: flex; align-items: center; gap: 22px; min-width: 0;
+           padding: 8px 18px; border-top: 1px solid var(--line); background: var(--nav-bg);
+           backdrop-filter: blur(14px); white-space: nowrap; overflow: hidden; }
+  .rate { display: flex; align-items: baseline; gap: 8px; flex: none; }
+  .rate b { font: 700 1.7rem/1 var(--display); letter-spacing: -0.04em; font-variant-numeric: tabular-nums;
+            min-width: 3.1ch; text-align: right; }
+  .rate span { color: var(--muted); font-size: 12px; }
+  .rate svg { width: 120px; height: 28px; overflow: visible; align-self: center; margin-left: 4px; }
+  #sparkLine { fill: none; stroke: var(--chart-1); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round;
+               vector-effect: non-scaling-stroke; }
+  #sparkArea { fill: color-mix(in srgb, var(--chart-1) 16%, transparent); stroke: none; }
+  #sparkTop { stroke: var(--chart-axis); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+  #health { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--good); flex: none; }
+  #health::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  #health.bad { color: var(--bad); }
+  .stats { display: flex; gap: 20px; margin: 0 0 0 auto; min-width: 0; }
+  .stat dt { color: var(--muted); font-size: 11px; line-height: 1.3; }
+  .stat dd { margin: 0; font: 700 0.95rem/1.3 var(--display); font-variant-numeric: tabular-nums; }
+  .stat.bad dd { color: var(--bad); }
+  .stat.bad dt::after { content: " ●"; color: var(--bad); }
+
+  /* ── The stage */
+  main { position: relative; min-width: 0; overflow: auto; display: flex;
+         background-image: linear-gradient(var(--chart-grid) 1px, transparent 1px),
+                           linear-gradient(90deg, var(--chart-grid) 1px, transparent 1px);
+         background-size: 32px 32px; background-position: center; }
+  main.fit { overflow: hidden; }
+  main:fullscreen { background-color: var(--bg); }
+  .frame { position: relative; margin: auto; flex: none; line-height: 0; }
+  main:not(.fit) .frame { margin: 72px 48px; }
+  canvas { display: block; background: var(--frame); border-radius: 6px;
+           box-shadow: var(--shadow), 0 0 0 1px var(--line); }
+  /* Viewfinder corners */
+  .frame i { position: absolute; width: 18px; height: 18px; border: 2px solid var(--accent); opacity: .75; pointer-events: none; }
+  .frame i:nth-of-type(1) { top: -9px; left: -9px; border-right: 0; border-bottom: 0; border-radius: 6px 0 0 0; }
+  .frame i:nth-of-type(2) { top: -9px; right: -9px; border-left: 0; border-bottom: 0; border-radius: 0 6px 0 0; }
+  .frame i:nth-of-type(3) { bottom: -9px; left: -9px; border-right: 0; border-top: 0; border-radius: 0 0 0 6px; }
+  .frame i:nth-of-type(4) { bottom: -9px; right: -9px; border-left: 0; border-top: 0; border-radius: 0 0 6px 0; }
+  body:not([data-status="live"]) .frame i { border-color: var(--muted); }
+
+  .hud { position: absolute; display: flex; gap: 8px; align-items: center; z-index: 2; pointer-events: none; }
+  main:not(.fit) .hud { position: fixed; }
+  .hud > * { pointer-events: auto; }
+  .hud.tl { top: 14px; left: 14px; } .hud.tr { top: 14px; right: 14px; }
+  .hud.bl { bottom: 14px; left: 14px; } .hud.br { bottom: 14px; right: 14px; }
+  main:not(.fit) .hud.tl, main:not(.fit) .hud.bl { left: calc(var(--rail) + 14px); }
+  body.rail-closed main:not(.fit) .hud.tl, body.rail-closed main:not(.fit) .hud.bl { left: 14px; }
+  main:not(.fit) .hud.tl, main:not(.fit) .hud.tr { top: 70px; }
+  main:not(.fit) .hud.bl, main:not(.fit) .hud.br { bottom: 70px; }
+  .chip, .tools { background: var(--nav-bg); backdrop-filter: blur(14px); border: 1px solid var(--line);
+                  border-radius: 999px; box-shadow: 0 8px 24px rgba(0,0,0,0.22); }
+  .chip { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; font-size: 12.5px;
+          font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .chip.strong { font: 700 13px var(--display); }
+  .chip:empty { display: none; }
+  .tools { display: flex; gap: 2px; padding: 3px; border-radius: 14px; }
+  .tools button { border-color: transparent; background: none; }
+  .tools button.wide { width: auto; padding: 0 10px; gap: 6px; display: flex; font-size: 12.5px; }
+  .tools button:hover:not(:disabled) { background: var(--surface); border-color: transparent; }
+  .tools button[aria-pressed="true"] { border-color: transparent; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  #probe { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; white-space: pre; }
+
+  #empty[hidden] { display: none; }
+  #empty { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 4px;
+           text-align: center; pointer-events: none; padding: 24px; }
+  .radar { width: 76px; height: 76px; border-radius: 50%; position: relative; margin-bottom: 18px;
+           border: 1px solid var(--line); display: grid; place-items: center; }
+  .radar::before, .radar::after { content: ""; position: absolute; inset: 0; border-radius: 50%;
+                                  border: 1px solid var(--accent); animation: ripple 2.4s ease-out infinite; opacity: 0; }
+  .radar::after { animation-delay: 1.2s; }
+  .radar b { width: 10px; height: 10px; border-radius: 50%; background: var(--grad); }
+  body:not([data-status="wait"]) .radar::before, body:not([data-status="wait"]) .radar::after { animation: none; }
+  #emptyTitle { font: 700 1.3rem/1.12 var(--display); letter-spacing: -0.03em; }
+  #emptyHint { color: var(--muted); max-width: 34ch; }
+
+  body.busy .frame { opacity: .55; transition: opacity .2s; }
+
+  /* Fewer figures as the window narrows; tighter spacing as it gets lower. */
+  @media (max-width: 1500px) { .stat:nth-child(7) { display: none; } }
+  @media (max-width: 1380px) { #health { display: none; } }
+  @media (max-width: 1240px) { .stat:nth-child(2) { display: none; } .rate svg { display: none; } }
+  @media (max-height: 800px) {
+    .field { margin-top: 9px; } label.switch { margin-top: 8px; }
+    .panel h2 { margin-top: 12px; padding-top: 11px; }
+    .seg button { padding: 5px 4px; } input[type=number], select { padding: 5px 10px; }
+    #regionMap { --map: 96px; }
+  }
+  @media (max-height: 680px) {
+    .top { padding-top: 10px; } .tabs { margin-top: 10px; }
+    label.switch small, .note, .keys { display: none; }
+    #regionMap { --map: 64px; } #applied { padding: 7px 16px; }
+  }
+  @media (max-width: 860px) {
+    body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto; --rail: 100vw; }
     header { grid-column: 1; }
-    aside { border-right: 0; border-bottom: 1px solid var(--line); max-height: 45vh; }
+    main { grid-row: 2; }
+    #strip { grid-column: 1; grid-row: 3; }
+    aside { grid-row: 4; border-right: 0; border-top: 1px solid var(--line); }
+    body.rail-closed { grid-template-columns: minmax(0, 1fr); }
+    body.rail-closed aside { display: none; }
+    header .where, .eyebrow { display: none; }
+    .stat:nth-child(n+5) { display: none; }
+    main:not(.fit) .hud.tl, main:not(.fit) .hud.bl { left: 14px; }
+    #regionMap { --map: 72px; } label.switch small, .keys, .note { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
   }
 </style>
 </head>
-<body>
+<body data-status="off">
 <header>
-  <h1 id="model">GigE Vision camera</h1>
+  <button id="railBtn" class="icon" aria-label="Show or hide the controls (C)" title="Show or hide the controls (C)" aria-expanded="true">
+    <svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9.5 4.5v15"/></svg>
+  </button>
+  <span class="mark" aria-hidden="true"></span>
+  <div class="title">
+    <div class="eyebrow">GigE Vision · live viewer</div>
+    <h1 id="model">GigE Vision camera</h1>
+  </div>
   <span class="where" id="where"></span>
-  <span id="status"><span id="dot"></span><span id="statusText">Connecting</span></span>
+  <span class="spacer"></span>
+  <span class="status" role="status"><span class="dot"></span><span id="statusText">Connecting</span></span>
+  <button id="themeBtn" class="icon" aria-label="Light or dark theme" title="Light or dark theme" aria-pressed="false">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.2 5.2l1.8 1.8M17 17l1.8 1.8M5.2 18.8 7 17M17 7l1.8-1.8"/></svg>
+  </button>
 </header>
 
-<aside>
-  <div class="buttons" style="margin-top:0">
-    <button id="startStop" class="primary">Start</button>
-    <button id="save">Save PNG</button>
+<aside aria-label="Camera controls">
+  <div class="top">
+    <div class="cta">
+      <button id="startStop" class="action primary">Start stream</button>
+      <button id="save" class="icon" aria-label="Save the view as a PNG (S)" title="Save the view as a PNG (S)">
+        <svg viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/></svg>
+      </button>
+    </div>
+    <div id="message" role="status"></div>
+    <div class="tabs" role="tablist" aria-label="Settings">
+      <button role="tab" id="tabCapture" aria-controls="panelCapture" aria-selected="true">Capture</button>
+      <button role="tab" id="tabRegion" aria-controls="panelRegion" aria-selected="false" tabindex="-1">Region</button>
+      <button role="tab" id="tabDisplay" aria-controls="panelDisplay" aria-selected="false" tabindex="-1">Display</button>
+    </div>
   </div>
-  <div id="message" role="status"></div>
 
-  <fieldset>
-    <legend>Image</legend>
-    <label for="source">Source</label>
-    <select id="source">
-      <option value="0">Sensor</option>
-      <option value="1">Test pattern: moving grey ramp</option>
-      <option value="2">Test pattern: color bars</option>
-    </select>
-    <label for="binning">Resolution of the full field of view</label>
-    <select id="binning">
-      <option value="1">Full resolution</option>
-      <option value="2">Binning 2: half size, faster</option>
-      <option value="4">Binning 4: quarter size, fastest</option>
-    </select>
-    <label class="check" style="margin-top:8px" title="Binning 2 or 4: skip rows instead of averaging them. Higher frame rate, more noise and aliasing."><input id="skipRows" type="checkbox"> Skip rows (faster, noisier)</label>
-    <label for="digitalBinning" title="RGB8 and Mono8: the FPGA averages blocks of pixels after demosaicing. Uses every pixel: less noise, no aliasing, at the frame rate of the larger image.">Binning in the image pipeline</label>
-    <select id="digitalBinning">
-      <option value="1">Off</option>
-      <option value="2">2 × 2 average</option>
-      <option value="4">4 × 4 average</option>
-    </select>
-    <label class="check" style="margin-top:8px"><input id="camColor" type="checkbox"> Color correction in the camera</label>
-    <label class="check"><input id="camGamma" type="checkbox"> sRGB curve in the camera</label>
-    <label for="roi">Region</label>
-    <select id="roi">
-      <option value="full">Full field of view</option>
-      <option value="1280x720">1280 × 720, centered</option>
-      <option value="640x480">640 × 480, centered</option>
-      <option value="custom">Custom</option>
-    </select>
-    <div class="row">
-      <div><label for="width">Width</label><input id="width" type="number" min="64" step="8"></div>
-      <div><label for="height">Height</label><input id="height" type="number" min="2" step="2"></div>
-      <div><label for="offsetX">Offset X</label><input id="offsetX" type="number" min="0" step="8"></div>
-      <div><label for="offsetY">Offset Y</label><input id="offsetY" type="number" min="0" step="2"></div>
+  <form id="cameraForm" class="panels" onsubmit="return false">
+    <div class="panel" role="tabpanel" id="panelCapture" aria-labelledby="tabCapture">
+      <div class="field">
+        <span class="label">Source</span>
+        <select id="source" data-seg="Source">
+          <option value="0" data-short="Sensor">Sensor</option>
+          <option value="1" data-short="Grey ramp">Test pattern: moving grey ramp</option>
+          <option value="2" data-short="Color bars">Test pattern: color bars</option>
+        </select>
+      </div>
+      <div class="field">
+        <span class="label">Sensor binning <output>full field of view</output></span>
+        <select id="binning" data-seg="Sensor binning">
+          <option value="1" data-short="Full" title="Full resolution">Full resolution</option>
+          <option value="2" data-short="½ size" title="Binning 2: half size, faster">Binning 2: half size, faster</option>
+          <option value="4" data-short="¼ size" title="Binning 4: quarter size, fastest">Binning 4: quarter size, fastest</option>
+        </select>
+      </div>
+      <label class="switch" title="Binning 2 or 4: skip rows instead of averaging them. Higher frame rate, more noise and aliasing.">
+        <span>Skip rows<small>Faster, with more noise and aliasing</small></span>
+        <input id="skipRows" type="checkbox">
+      </label>
+      <h2>Image pipeline <span class="tag">in the FPGA</span></h2>
+      <div class="field">
+        <span class="label">Pixel format</span>
+        <select id="format" data-seg="Pixel format">
+          <option value="35127316" data-short="RGB8" title="RGB8: the camera's image pipeline, in color">RGB8 (camera's image pipeline)</option>
+          <option value="17301512" data-short="Bayer" title="BayerGR8: the raw sensor values, developed in this page">BayerGR8 (raw sensor)</option>
+          <option value="17301505" data-short="Mono8" title="Mono8: the pipeline's image in grey">Mono8</option>
+        </select>
+      </div>
+      <div class="field" title="RGB8 and Mono8: the FPGA averages blocks of pixels after demosaicing. Uses every pixel: less noise, no aliasing, at the frame rate of the larger image.">
+        <span class="label">Pipeline binning <output>averages every pixel</output></span>
+        <select id="digitalBinning" data-seg="Pipeline binning">
+          <option value="1" data-short="Off">Off</option>
+          <option value="2" data-short="2 × 2">2 × 2 average</option>
+          <option value="4" data-short="4 × 4">4 × 4 average</option>
+        </select>
+      </div>
+      <label class="switch"><span>Color correction</span><input id="camColor" type="checkbox"></label>
+      <label class="switch"><span>sRGB curve</span><input id="camGamma" type="checkbox"></label>
+      <p class="note" id="pipelineNote" hidden>Raw Bayer frames bypass the pipeline: these settings need RGB8 or Mono8.</p>
     </div>
-    <div class="row">
-      <div><label for="fps">Frames per second</label><input id="fps" type="number" min="1" step="any"></div>
-      <div><label for="format">Pixel format</label>
-        <select id="format">
-          <option value="35127316">RGB8 (camera's image pipeline)</option>
-          <option value="17301512">BayerGR8 (raw sensor)</option>
-          <option value="17301505">Mono8</option>
-        </select></div>
+
+    <div class="panel" role="tabpanel" id="panelRegion" aria-labelledby="tabRegion" hidden>
+      <div class="field">
+        <label for="roi">Region</label>
+        <select id="roi">
+          <option value="full">Full field of view</option>
+          <option value="1280x720">1280 × 720, centered</option>
+          <option value="640x480">640 × 480, centered</option>
+          <option value="custom">Custom</option>
+        </select>
+      </div>
+      <div id="regionMap" title="The region inside the full field of view. Drag it to move it."><div id="regionBox"></div></div>
+      <div id="regionText"></div>
+      <div class="grid2">
+        <div class="field"><label for="width">Width</label><input id="width" type="number" min="64" step="8"></div>
+        <div class="field"><label for="height">Height</label><input id="height" type="number" min="2" step="2"></div>
+        <div class="field"><label for="offsetX">Offset X</label><input id="offsetX" type="number" min="0" step="8"></div>
+        <div class="field"><label for="offsetY">Offset Y</label><input id="offsetY" type="number" min="0" step="2"></div>
+      </div>
+      <h2>Frame rate</h2>
+      <div class="grid2 middle">
+        <label class="switch"><span>Fastest</span><input id="fpsMax" type="checkbox"></label>
+        <div class="field"><input id="fps" type="number" min="1" step="any" aria-label="Frames per second" title="Frames per second"></div>
+      </div>
     </div>
-    <label class="check" style="margin-top:10px"><input id="fpsMax" type="checkbox"> Fastest frame rate for the region</label>
-    <div class="buttons"><button id="apply">Apply</button></div>
-  </fieldset>
+  </form>
 
-  <fieldset>
-    <legend>Display</legend>
-    <label for="view">Color</label>
-    <select id="view">
-      <option value="bilinear">Color, full resolution</option>
-      <option value="cells">Color, one pixel per 2×2 cell</option>
-      <option value="raw">Raw sensor values (grey)</option>
-    </select>
-    <label for="wb">White balance (software)</label>
-    <select id="wb">
-      <option value="off">Off (as the camera sends it)</option>
-      <option value="auto" selected>Automatic</option>
-      <option value="hold">Hold the current correction</option>
-    </select>
-    <label for="colorStrength">Color correction <span id="colorValue">100 %</span></label>
-    <input id="colorStrength" type="range" min="0" max="1.5" step="0.05" value="1">
-    <label for="brightness">Brightness <span id="brightnessValue">×1.0</span></label>
-    <input id="brightness" type="range" min="-1" max="3" step="0.1" value="0">
-    <label class="check" style="margin-top:10px"><input id="curve" type="checkbox" checked> Display curve (sRGB)</label>
-    <label class="check" style="margin-top:6px"><input id="fit" type="checkbox" checked> Fit to window</label>
-    <label class="check" style="margin-top:6px" title="Left and right exchanged, as in a mirror: for a camera that faces you. Only the view changes; saved images and the pointer's coordinates are the camera's."><input id="mirror" type="checkbox"> Mirror</label>
-  </fieldset>
+  <div class="panels" id="displayPanels" hidden>
+    <div class="panel" role="tabpanel" id="panelDisplay" aria-labelledby="tabDisplay">
+      <p class="note first" id="displayNote">Changes show at once and stay in the browser.</p>
+      <div class="field">
+        <span class="label">Color</span>
+        <select id="view" data-seg="Color">
+          <option value="bilinear" data-short="Full" title="Color, full resolution">Color, full resolution</option>
+          <option value="cells" data-short="2 × 2 cells" title="Color, one pixel per 2×2 cell">Color, one pixel per 2×2 cell</option>
+          <option value="raw" data-short="Raw grey" title="Raw sensor values (grey)">Raw sensor values (grey)</option>
+        </select>
+      </div>
+      <div class="field">
+        <span class="label">White balance <output id="sWb">–</output></span>
+        <select id="wb" data-seg="White balance">
+          <option value="off" data-short="Off" title="Off (as the camera sends it)">Off (as the camera sends it)</option>
+          <option value="auto" data-short="Auto" selected>Automatic</option>
+          <option value="hold" data-short="Hold" title="Hold the current correction">Hold the current correction</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="colorStrength">Color correction <output id="colorValue">100 %</output></label>
+        <input id="colorStrength" type="range" min="0" max="1.5" step="0.05" value="1">
+      </div>
+      <div class="field">
+        <label for="brightness">Brightness <output id="brightnessValue">×1.0</output></label>
+        <input id="brightness" type="range" min="-1" max="3" step="0.1" value="0">
+      </div>
+      <label class="switch"><span>Display curve (sRGB)</span><input id="curve" type="checkbox" checked></label>
+      <p class="keys"><kbd>Space</kbd> start or stop · <kbd>F</kbd> fit or 1:1 · <kbd>M</kbd> mirror<br><kbd>S</kbd> save · <kbd>C</kbd> hide the controls</p>
+    </div>
+  </div>
 
-  <fieldset>
-    <legend>Stream</legend>
-    <dl>
-      <dt>Frame</dt><dd id="sSize">–</dd>
-      <dt>Received</dt><dd id="sFps">–</dd>
-      <dt>Frames</dt><dd id="sFrames">0</dd>
-      <dt>Incomplete frames</dt><dd id="sIncomplete">0</dd>
-      <dt>Missing frames</dt><dd id="sMissing">0</dd>
-      <dt>Capture overflows</dt><dd id="sOverflows">0</dd>
-      <dt>Bad sensor frames</dt><dd id="sBad">0</dd>
-      <dt>Mean value</dt><dd id="sMean">–</dd>
-      <dt>White balance R, B</dt><dd id="sWb">–</dd>
-    </dl>
-  </fieldset>
+  <div id="applied" role="status"><span class="dot"></span><span id="appliedText">Settings apply as you change them</span></div>
 </aside>
 
 <main class="fit" id="stage">
-  <canvas id="canvas" width="16" height="9"></canvas>
-  <div id="empty">Waiting for the first frame</div>
-  <div id="probe"></div>
+  <div class="frame"><canvas id="canvas" width="16" height="9"></canvas><i></i><i></i><i></i><i></i></div>
+  <div id="empty">
+    <div class="radar"><b></b></div>
+    <div id="emptyTitle">Connecting</div>
+    <div id="emptyHint">Looking for viewer.py and the camera.</div>
+  </div>
+  <div class="hud tl">
+    <span class="chip strong"><span class="dot"></span><span id="hudStatus">Connecting</span></span>
+    <span class="chip" id="hudFps"></span>
+  </div>
+  <div class="hud tr">
+    <span class="chip" id="hudSize"></span>
+    <span class="chip" id="hudFormat"></span>
+  </div>
+  <div class="hud bl"><span class="chip" id="probe"></span></div>
+  <div class="hud br">
+    <div class="tools" role="toolbar" aria-label="View">
+      <button id="fitBtn" class="icon wide" aria-pressed="true" aria-label="Fit the image to the window, or show it 1:1 (F)" title="Fit to the window, or 1:1 (F)">
+        <svg viewBox="0 0 24 24"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/></svg><span>Fit</span>
+      </button>
+      <button id="mirrorBtn" class="icon" aria-pressed="false" aria-label="Mirror left and right, for a camera that faces you (M)" title="Mirror: left and right exchanged, for a camera that faces you. Saved images and coordinates stay the camera's. (M)">
+        <svg viewBox="0 0 24 24"><path d="M12 3v18M8.5 7 4 12l4.5 5zM15.5 7 20 12l-4.5 5z"/></svg>
+      </button>
+      <button id="fullBtn" class="icon" aria-label="Full screen" title="Full screen">
+        <svg viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M20 15v5h-5M4 15v5h5"/></svg>
+      </button>
+    </div>
+  </div>
 </main>
+
+<footer id="strip" aria-label="Stream statistics">
+  <div class="rate">
+    <b id="sFps">–</b>
+    <span id="sFpsOf">fps received</span>
+    <svg viewBox="0 0 120 32" preserveAspectRatio="none" role="img" aria-label="Received frame rate over the last minute">
+      <line id="sparkTop" x1="0" x2="120" y1="2" y2="2"/>
+      <polygon id="sparkArea" points=""/>
+      <polyline id="sparkLine" points=""/>
+    </svg>
+  </div>
+  <div id="health">Every frame arrived whole</div>
+  <dl class="stats">
+    <div class="stat"><dt>Frame</dt><dd id="sSize">–</dd></div>
+    <div class="stat"><dt>Frames</dt><dd id="sFrames">0</dd></div>
+    <div class="stat"><dt>Incomplete</dt><dd id="sIncomplete">0</dd></div>
+    <div class="stat"><dt>Missing</dt><dd id="sMissing">0</dd></div>
+    <div class="stat"><dt>Overflows</dt><dd id="sOverflows">0</dd></div>
+    <div class="stat"><dt>Bad sensor frames</dt><dd id="sBad">0</dd></div>
+    <div class="stat"><dt>Mean</dt><dd id="sMean">–</dd></div>
+  </dl>
+</footer>
 
 <script>
 "use strict";
@@ -318,6 +638,7 @@ function drawRgb(data, w, h) {
     canvas.width = w;
     canvas.height = h;
     image = ctx.createImageData(w, h);
+    layout();
   }
   const out = new Uint32Array(image.data.buffer);
   for (let i = 0, j = 0, n = w * h; i < n; i++, j += 3)
@@ -347,6 +668,7 @@ function draw() {
     canvas.width = ow;
     canvas.height = oh;
     image = ctx.createImageData(ow, oh);
+    layout();
   }
   const out = new Uint32Array(image.data.buffer);
   (mode === "bilinear" ? bilinear : half ? cells : grey)(data, w, h, out, px);
@@ -376,8 +698,10 @@ async function frames() {
           if (last.format === BAYER_GR8 && $("wb").value === "auto" &&
               state && state.config.test_pattern === 0)
             measureWb(data, last.width, last.height);
+          displayControls(last.format);
           draw();
-          $("sSize").textContent = `${last.width} × ${last.height}`;
+          $("sSize").textContent = $("hudSize").textContent = `${last.width} × ${last.height}`;
+          $("hudFormat").textContent = FORMAT_NAMES[last.format] || "";
           $("sMean").textContent = mean(data).toFixed(1);
         }
       } else if (r.status !== 204) {
@@ -392,25 +716,69 @@ async function frames() {
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // ── State and controls
+const FORMAT_NAMES = {[RGB8]: "RGB8", [BAYER_GR8]: "BayerGR8", 0x01080001: "Mono8"};
+const fpsHistory = [];       // received frame rate, one value a second
+const faults = {};           // per counter: its last value and when it last grew
+let quietUntil = 0;          // frames lost before then are the price of a change
+
+function setStatus(kind, text) {         // kind: live, wait, off, bad
+  document.body.dataset.status = kind;
+  $("statusText").textContent = $("hudStatus").textContent = text;
+}
+
+function sparkline(top) {
+  const n = fpsHistory.length, max = Math.max(top, ...fpsHistory, 1) * 1.08;
+  const y = v => (30 - 28 * v / max).toFixed(1);
+  const line = fpsHistory.map((v, i) => `${(120 * i / 59).toFixed(1)},${y(v)}`).join(" ");
+  $("sparkLine").setAttribute("points", line);
+  $("sparkArea").setAttribute("points", n ? `0,32 ${line} ${(120 * (n - 1) / 59).toFixed(1)},32` : "");
+  $("sparkTop").setAttribute("y1", y(top));
+  $("sparkTop").setAttribute("y2", y(top));
+}
+
 function show(s) {
   state = s;
   const c = s.config, st = s.stats;
   $("model").textContent = `${s.camera.manufacturer} ${s.camera.model}`.trim();
-  $("where").textContent = `${s.camera.host}, serial ${s.camera.serial || "none"}`;
+  $("where").textContent = `${s.camera.host} · serial ${s.camera.serial || "none"}`;
   document.title = `${s.camera.model} viewer`;
   const live = s.streaming && st.fps > 0;
-  $("dot").style.background = !s.online ? "var(--bad)" : live ? "var(--good)"
-                            : s.streaming ? "var(--warn)" : "var(--muted)";
-  $("statusText").textContent = !s.online ? "Camera not answering" : live ? "Live"
-                              : s.streaming ? "Waiting for frames" : "Stopped";
-  $("startStop").textContent = s.streaming ? "Stop" : "Start";
-  $("sFps").textContent = `${st.fps.toFixed(2)} fps`;
-  for (const [id, v] of [["sFrames", st.frames], ["sIncomplete", st.incomplete],
-                         ["sMissing", st.missing], ["sOverflows", st.overflows],
-                         ["sBad", st.bad_frames]]) {
-    $(id).textContent = v;
-    $(id).className = v > 0 && id !== "sFrames" ? "bad" : "";
+  if (!s.online) setStatus("bad", "Camera not answering");
+  else if (live) setStatus("live", "Live");
+  else if (s.streaming) setStatus("wait", "Waiting for frames");
+  else setStatus("off", "Stopped");
+  $("emptyTitle").textContent = !s.online ? "Camera not answering"
+                              : s.streaming ? "Waiting for the first frame" : "Stream stopped";
+  $("emptyHint").textContent = !s.online ? "Check the cable and that camd is running on the board."
+                             : s.streaming ? "Frames appear here as soon as they arrive."
+                             : "Press Start, or the space bar.";
+  $("startStop").textContent = s.streaming ? "Stop stream" : "Start stream";
+  $("startStop").classList.toggle("primary", !s.streaming);
+  $("sFps").textContent = st.fps.toFixed(2);
+  $("sFpsOf").textContent = `of ${c.fps.toFixed(2)} fps`;
+  $("hudFps").textContent = `${st.fps.toFixed(1)} fps`;
+  fpsHistory.push(s.streaming ? st.fps : 0);
+  if (fpsHistory.length > 60) fpsHistory.shift();
+  sparkline(c.fps);
+  // The counters only grow, so a fault is marked while it is recent: for
+  // 30 s after a counter moved. Changing settings or starting the stream
+  // costs a frame or two, which is no fault: not marked.
+  $("sFrames").textContent = st.frames.toLocaleString("en-US");
+  let recent = 0, earlier = 0;
+  for (const [id, v] of [["sIncomplete", st.incomplete], ["sMissing", st.missing],
+                         ["sOverflows", st.overflows], ["sBad", st.bad_frames]]) {
+    $(id).textContent = v.toLocaleString("en-US");
+    const seen = faults[id] || (faults[id] = {value: v, at: 0});
+    if (v > seen.value && Date.now() > quietUntil) seen.at = Date.now();
+    seen.value = v;
+    const bad = Date.now() - seen.at < 30000;
+    $(id).closest(".stat").classList.toggle("bad", bad);
+    if (bad) recent++;
+    earlier += v;
   }
+  $("health").textContent = recent ? "Frames were lost or damaged just now"
+                          : earlier ? "Every frame arrives whole now" : "Every frame arrived whole";
+  $("health").classList.toggle("bad", recent > 0);
   if (s.error) {
     $("message").textContent = `Not applied: ${s.error}.`;
     errorUntil = Date.now() + 6000;
@@ -440,6 +808,8 @@ function loadForm(c) {
     if (o.value.includes("x")) o.hidden = Number(o.value.split("x")[0]) > c.width_max;
   $("roi").value = c.width === c.width_max && c.height === c.height_max ? "full"
                  : centered(1280, 720) ? "1280x720" : centered(640, 480) ? "640x480" : "custom";
+  syncSegments();
+  regionMap();
 }
 
 function pickRegion() {
@@ -450,41 +820,109 @@ function pickRegion() {
   $("width").value = w; $("height").value = h;
   $("offsetX").value = (c.width_max - w) >> 4 << 3;         // centered, multiple of 8
   $("offsetY").value = (c.height_max - h) >> 2 << 1;        // centered, even
+  regionMap();
+}
+
+// What Apply sends: the camera settings as the form has them.
+function formConfig() {
+  return {
+    width: Number($("width").value), height: Number($("height").value),
+    offset_x: Number($("offsetX").value), offset_y: Number($("offsetY").value),
+    pixel_format: Number($("format").value), test_pattern: Number($("source").value),
+    binning: Number($("binning").value), skip_rows: $("skipRows").checked ? 1 : 0,
+    digital_binning: Number($("digitalBinning").value),
+    color_correction: $("camColor").checked ? 1 : 0, gamma_srgb: $("camGamma").checked ? 1 : 0,
+    fps: $("fpsMax").checked ? 0 : Number($("fps").value) || 0,
+  };
+}
+
+// Does the form differ from what the camera runs with?
+function dirty() {
+  if (!state || !formLoaded) return false;
+  const c = state.config, f = formConfig();
+  const skip = c.binning === 1 && f.binning === 1;          // skip_rows has no meaning then
+  const fastest = c.fps >= c.fps_max - 0.001;
+  return Object.keys(f).some(k => k === "fps" ? (f.fps === 0 ? !fastest : Math.abs(f.fps - c.fps) > 0.005)
+                                              : !(k === "skip_rows" && skip) && f[k] !== c[k]);
+}
+
+// Camera settings go to the camera as they change: a moment after the last
+// change, so a few quick ones make one restart of the stream. A change made
+// while the camera is still answering is sent next, with the form as it is then.
+let applyTimer = 0, applying = false, applyAgain = false;
+function applied(kind, text) {
+  $("applied").className = kind;
+  $("appliedText").textContent = text;
+}
+function applySoon(ms = 350) {
+  clearTimeout(applyTimer);
+  applyTimer = setTimeout(apply, ms);
+}
+async function apply() {
+  if (applying) { applyAgain = true; return; }
+  if (!dirty()) return;
+  applying = true;
+  applied("busy", "Applying");
+  await post("/api/config", formConfig());
+  applying = false;
+  if (applyAgain) { applyAgain = false; applySoon(0); return; }
+  if (state && state.error) applied("failed", "Not applied: the camera keeps its settings");
+  else applied("done", "Applied");
+  setTimeout(() => { if (!applying && $("applied").className === "done") applied("", "Settings apply as you change them"); }, 2500);
 }
 
 async function post(path, body) {
-  for (const b of document.querySelectorAll("aside button")) b.disabled = true;
+  const actions = document.querySelectorAll("button.action");
+  for (const b of actions) b.disabled = true;
+  document.body.classList.add("busy");
+  quietUntil = Infinity;
   try {
     const r = await fetch(path, {method: "POST", body: JSON.stringify(body || {})});
     const s = await r.json();
-    if (s.camera) { show(s); loadForm(s.config); }
+    // The form follows the camera, unless a newer change waits to be sent.
+    if (s.camera) { show(s); if (!applyAgain) loadForm(s.config); }
   } catch (e) {
     $("message").textContent = "viewer.py does not answer. Is it still running?";
   } finally {
-    for (const b of document.querySelectorAll("aside button")) b.disabled = false;
+    for (const b of actions) b.disabled = false;
+    document.body.classList.remove("busy");
+    quietUntil = Date.now() + 4000;
   }
 }
 
 $("startStop").onclick = () => post(state && state.streaming ? "/api/stop" : "/api/start");
-$("apply").onclick = () => post("/api/config", {
-  width: Number($("width").value), height: Number($("height").value),
-  offset_x: Number($("offsetX").value), offset_y: Number($("offsetY").value),
-  pixel_format: Number($("format").value), test_pattern: Number($("source").value),
-  binning: Number($("binning").value), skip_rows: $("skipRows").checked ? 1 : 0,
-  digital_binning: Number($("digitalBinning").value),
-  color_correction: $("camColor").checked ? 1 : 0, gamma_srgb: $("camGamma").checked ? 1 : 0,
-  fps: $("fpsMax").checked ? 0 : Number($("fps").value) || 0,
-});
 $("roi").onchange = pickRegion;
 for (const id of ["width", "height", "offsetX", "offsetY"])
-  $(id).oninput = () => { $("roi").value = "custom"; };
+  $(id).oninput = () => { $("roi").value = "custom"; regionMap(); };
 $("fpsMax").onchange = () => { $("fps").disabled = $("fpsMax").checked; };
 $("binning").onchange = () => { $("skipRows").disabled = $("binning").value === "1"; };
+// A finished edit of a camera setting is sent: a choice at once, a number
+// when it is entered (Enter, or leaving the field).
+$("cameraForm").addEventListener("change", () => applySoon());
+$("cameraForm").addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target.matches("input[type=number]")) e.target.blur();
+});
 // The camera's pipeline settings apply to RGB8 and Mono8 only.
 function pipelineControls(format) {
   const raw = Number(format) === BAYER_GR8;
   for (const id of ["digitalBinning", "camColor", "camGamma"]) $(id).disabled = raw;
   if (raw) $("digitalBinning").value = "1";
+  $("pipelineNote").hidden = !raw;
+  syncSegments();
+}
+
+// The page's own color processing works on raw frames; RGB8 comes finished.
+let displayFormat = null;
+function displayControls(format) {
+  if (format === displayFormat) return;
+  displayFormat = format;
+  const bayer = format === BAYER_GR8, rgb = format === RGB8;
+  $("view").disabled = $("wb").disabled = $("colorStrength").disabled = !bayer;
+  $("brightness").disabled = $("curve").disabled = rgb;
+  $("displayNote").textContent = rgb ? "RGB8 arrives finished from the camera's pipeline: nothing to adjust here."
+                               : bayer ? "Raw frames are developed in this page. Changes show at once and stay in the browser."
+                               : "Mono8 is shown as it is; brightness and the display curve apply.";
+  syncSegments();
 }
 $("format").onchange = () => pipelineControls($("format").value);
 $("view").onchange = $("curve").onchange = $("wb").onchange = draw;
@@ -496,7 +934,159 @@ $("brightness").oninput = () => {
   $("brightnessValue").textContent = "×" + Math.pow(2, Number($("brightness").value)).toFixed(1);
   draw();
 };
-$("fit").onchange = () => $("stage").classList.toggle("fit", $("fit").checked);
+
+// ── The stage: fit or 1:1, mirror, full screen
+const view = {fit: localStorage.getItem("fit") !== "0", mirror: localStorage.getItem("mirror") === "1"};
+function layout() {
+  const stage = $("stage");
+  stage.classList.toggle("fit", view.fit);
+  let w = canvas.width, h = canvas.height;
+  if (view.fit) {
+    const k = Math.min((stage.clientWidth - 96) / w, (stage.clientHeight - 128) / h);
+    w = Math.max(1, Math.floor(w * k)); h = Math.max(1, Math.floor(h * k));
+  }
+  canvas.style.width = w + "px";
+  canvas.style.height = h + "px";
+  canvas.style.imageRendering = w >= canvas.width * 1.5 || !view.fit ? "pixelated" : "auto";
+  canvas.style.transform = view.mirror ? "scaleX(-1)" : "";
+  $("fitBtn").setAttribute("aria-pressed", view.fit);
+  $("fitBtn").querySelector("span").textContent = view.fit ? "Fit" : "1:1";
+  $("mirrorBtn").setAttribute("aria-pressed", view.mirror);
+}
+$("fitBtn").onclick = () => { view.fit = !view.fit; localStorage.setItem("fit", view.fit ? "1" : "0"); layout(); };
+$("mirrorBtn").onclick = () => { view.mirror = !view.mirror; localStorage.setItem("mirror", view.mirror ? "1" : "0"); layout(); };
+$("fullBtn").onclick = () => document.fullscreenElement ? document.exitFullscreen() : $("stage").requestFullscreen();
+$("railBtn").onclick = () => {
+  const closed = document.body.classList.toggle("rail-closed");
+  $("railBtn").setAttribute("aria-expanded", !closed);
+  localStorage.setItem("rail", closed ? "0" : "1");
+};
+if (localStorage.getItem("rail") === "0") $("railBtn").onclick();
+new ResizeObserver(layout).observe($("stage"));
+
+// ── Tabs: Capture and Region are sent with Apply, Display acts at once.
+const tabs = [...document.querySelectorAll(".tabs [role=tab]")];
+function showTab(id) {
+  for (const t of tabs) {
+    const on = t.id === id;
+    t.setAttribute("aria-selected", on);
+    t.tabIndex = on ? 0 : -1;
+    $(t.getAttribute("aria-controls")).hidden = !on;
+  }
+  const display = id === "tabDisplay";
+  $("cameraForm").hidden = display;
+  $("displayPanels").hidden = !display;
+  localStorage.setItem("tab", id);
+  if (id === "tabRegion") regionMap();
+}
+for (const t of tabs) t.onclick = () => showTab(t.id);
+document.querySelector(".tabs").onkeydown = e => {
+  const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+  if (!step) return;
+  const next = tabs[(tabs.findIndex(t => t.getAttribute("aria-selected") === "true") + step + tabs.length) % tabs.length];
+  showTab(next.id);
+  next.focus();
+};
+{
+  // #capture, #region or #display in the address opens that tab.
+  const named = {"#capture": "tabCapture", "#region": "tabRegion", "#display": "tabDisplay"}[location.hash];
+  const saved = localStorage.getItem("tab");
+  showTab(named || (tabs.some(t => t.id === saved) ? saved : "tabCapture"));
+}
+
+// ── Light or dark
+function theme(name) {
+  document.documentElement.dataset.theme = name;
+  $("themeBtn").setAttribute("aria-pressed", name === "light");
+  localStorage.setItem("theme", name);
+}
+$("themeBtn").onclick = () => theme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
+theme(localStorage.getItem("theme") === "light" ? "light" : "dark");
+
+// ── Selects with a few options become segmented controls. The select stays
+// in the page and keeps the value; the buttons show and set it.
+const segmented = [];
+for (const select of document.querySelectorAll("select[data-seg]")) {
+  const group = document.createElement("div");
+  group.className = "seg";
+  group.setAttribute("role", "radiogroup");
+  group.setAttribute("aria-label", select.dataset.seg);
+  for (const o of select.options) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = o.dataset.short || o.textContent;
+    b.title = o.title || o.textContent;
+    b.dataset.value = o.value;
+    b.setAttribute("role", "radio");
+    b.onclick = () => {
+      select.value = o.value;
+      select.dispatchEvent(new Event("change", {bubbles: true}));
+      syncSegments();
+    };
+    group.append(b);
+  }
+  group.onkeydown = e => {
+    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!step || select.disabled) return;
+    const all = [...group.children], i = all.findIndex(b => b.dataset.value === select.value);
+    const next = all[(i + step + all.length) % all.length];
+    next.click();
+    next.focus();
+    e.preventDefault();
+  };
+  select.hidden = true;
+  select.after(group);
+  segmented.push([select, group]);
+}
+function syncSegments() {
+  for (const [select, group] of segmented)
+    for (const b of group.children) {
+      const on = b.dataset.value === select.value;
+      b.setAttribute("aria-checked", on);
+      b.tabIndex = on ? 0 : -1;
+      b.disabled = select.disabled;
+    }
+}
+
+// ── The region inside the full field of view, to scale; drag it to move it.
+function regionMap() {
+  if (!state) return;
+  const c = state.config, map = $("regionMap"), box = $("regionBox");
+  // The full field of view after a change of binning is known when it is applied.
+  const stale = Number($("binning").value) !== c.binning ||
+                Number($("digitalBinning").value) !== c.digital_binning;
+  map.classList.toggle("stale", stale);
+  map.style.aspectRatio = `${c.width_max} / ${c.height_max}`;
+  map.style.setProperty("--ar", c.width_max / c.height_max);
+  const w = Math.min(Number($("width").value) || 0, c.width_max);
+  const h = Math.min(Number($("height").value) || 0, c.height_max);
+  const x = Math.min(Number($("offsetX").value) || 0, c.width_max - w);
+  const y = Math.min(Number($("offsetY").value) || 0, c.height_max - h);
+  box.style.left = 100 * x / c.width_max + "%";
+  box.style.top = 100 * y / c.height_max + "%";
+  box.style.width = 100 * w / c.width_max + "%";
+  box.style.height = 100 * h / c.height_max + "%";
+  $("regionText").textContent = stale ? "Full field of view"
+    : `${w} × ${h} of ${c.width_max} × ${c.height_max}`;
+}
+$("regionBox").onpointerdown = e => {
+  if (!state || $("regionMap").classList.contains("stale")) return;
+  const c = state.config, map = $("regionMap").getBoundingClientRect();
+  const w = Number($("width").value), h = Number($("height").value);
+  const x0 = Number($("offsetX").value), y0 = Number($("offsetY").value);
+  $("regionBox").setPointerCapture(e.pointerId);
+  $("regionBox").onpointermove = m => {
+    const x = x0 + (m.clientX - e.clientX) * c.width_max / map.width;
+    const y = y0 + (m.clientY - e.clientY) * c.height_max / map.height;
+    $("offsetX").value = Math.max(0, Math.min(c.width_max - w, x)) >> 3 << 3;
+    $("offsetY").value = Math.max(0, Math.min(c.height_max - h, y)) >> 1 << 1;
+    $("roi").value = "custom";
+    regionMap();
+  };
+  $("regionBox").onpointerup = () => { $("regionBox").onpointermove = null; applySoon(0); };
+};
+$("binning").addEventListener("change", regionMap);
+$("digitalBinning").addEventListener("change", regionMap);
 
 $("save").onclick = () => {
   if (!last) return;
@@ -510,41 +1100,49 @@ $("save").onclick = () => {
   }, "image/png");
 };
 
-// Raw value under the pointer, with its color filter.
+// The value under the pointer: raw with its color filter, or R G B.
 canvas.onmousemove = e => {
   if (!last) return;
   const box = canvas.getBoundingClientRect();
-  const scale = Math.min(box.width / canvas.width, box.height / canvas.height);
-  const left = box.left + (box.width - canvas.width * scale) / 2;
-  const top = box.top + (box.height - canvas.height * scale) / 2;
+  const scale = box.width / canvas.width;
   const k = last.width / canvas.width;                       // 2 in the 2×2 cell view
-  const across = $("mirror").checked ? left + canvas.width * scale - e.clientX : e.clientX - left;
-  const x = Math.floor(across / scale * k), y = Math.floor((e.clientY - top) / scale * k);
+  const across = view.mirror ? box.right - e.clientX : e.clientX - box.left;
+  const x = Math.floor(across / scale * k), y = Math.floor((e.clientY - box.top) / scale * k);
   if (x < 0 || y < 0 || x >= last.width || y >= last.height) { $("probe").textContent = ""; return; }
-  const cfa = last.format !== BAYER_GR8 ? "" : " " + ["G", "R", "B", "G"][(y & 1) * 2 + (x & 1)];
-  $("probe").textContent = `x ${x}  y ${y}  value ${last.data[y * last.width + x]}${cfa}`;
+  const i = y * last.width + x, d = last.data;
+  const value = last.format === RGB8 ? `R ${d[3 * i]}  G ${d[3 * i + 1]}  B ${d[3 * i + 2]}`
+              : last.format === BAYER_GR8 ? `${d[i]} ${["G", "R", "B", "G"][(y & 1) * 2 + (x & 1)]}`
+              : `${d[i]}`;
+  $("probe").textContent = `x ${x}  y ${y}   ${value}`;
 };
 canvas.onmouseleave = () => { $("probe").textContent = ""; };
 
-$("mirror").checked = localStorage.getItem("mirror") === "1";
-$("mirror").onchange = () => {
-  canvas.style.transform = $("mirror").checked ? "scaleX(-1)" : "";
-  localStorage.setItem("mirror", $("mirror").checked ? "1" : "0");
-};
-$("mirror").onchange();
+// ── Keys: space starts and stops, F fits, M mirrors, S saves, C hides the controls.
+document.addEventListener("keydown", e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, select, textarea, button")) return;
+  const key = e.key.toLowerCase();
+  const button = key === " " ? "startStop" : key === "f" ? "fitBtn" : key === "m" ? "mirrorBtn"
+               : key === "s" ? "save" : key === "c" ? "railBtn" : null;
+  if (!button) return;
+  e.preventDefault();
+  $(button).click();
+});
 
 async function poll() {
   for (;;) {
     try {
       show(await (await fetch("/api/state")).json());
     } catch (e) {
-      $("dot").style.background = "var(--bad)";
-      $("statusText").textContent = "viewer.py not running";
+      setStatus("bad", "viewer.py not running");
+      $("emptyTitle").textContent = "viewer.py is not running";
+      $("emptyHint").textContent = "Start it again; this page reconnects by itself.";
     }
     await sleep(1000);
   }
 }
 
+syncSegments();
+layout();
 poll();
 frames();
 </script>

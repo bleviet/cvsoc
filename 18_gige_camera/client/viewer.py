@@ -152,6 +152,10 @@ class Camera:
             if streaming:
                 self.stop()
             try:
+                # Read before the pixel format is written: the camera itself
+                # turns the pipeline's binning off for BayerGR8, and that is
+                # a change of the full field of view like any other.
+                before = self.gvcp.read_regs(reg["BINNING"], reg["DIGITAL_BINNING"])
                 if c["pixel_format"] == gev.BAYER_GR8:
                     c["digital_binning"] = 1
                 first, second = (("PIXEL_FORMAT", "TEST_PATTERN")
@@ -162,7 +166,6 @@ class Camera:
                 self.gvcp.write_reg(reg["COLOR_CORRECTION"], c["color_correction"])
                 self.gvcp.write_reg(reg["GAMMA_SRGB"], c["gamma_srgb"])
                 self.gvcp.write_reg(reg["BINNING_SKIP_ROWS"], c["skip_rows"])
-                before = self.gvcp.read_regs(reg["BINNING"], reg["DIGITAL_BINNING"])
                 if before != [c["binning"], c["digital_binning"]]:
                     self.gvcp.write_reg(reg["BINNING"], c["binning"])
                     self.gvcp.write_reg(reg["DIGITAL_BINNING"], c["digital_binning"])
