@@ -595,7 +595,8 @@ RGB8 (3 bytes per pixel) or Mono8 ──► 64-bit words ──► async_fifo �
 - **Cost:** 3,790 ALMs (9 %), 28 DSP blocks, 617 kbit of block RAM for the
   whole design; the pipeline's clock meets 96 MHz with 2.3 ns to spare.
 - **Limits:** full-resolution `RGB8` is 15 MB per frame; the board sends
-  about 44 MB/s, so it arrives at 2.9 fps instead of 4.7 (frames are
+  about 44 MB/s, so it arrives at 2.9 fps instead of 4.7 at a plain receiver (2.0 in
+  the viewer, see the table under Binning; frames are
   skipped whole, none are torn). `DigitalBinning` 2 brings the full field
   of view as 1296 × 972 `RGB8` at the full 4.7 fps.
 
@@ -609,17 +610,40 @@ still BayerGR8. `Width`, `Height` and the offsets count binned pixels, and
 `WidthMax` / `HeightMax` follow the factor; changing it selects the full
 field of view.
 
-| Mode (full field of view) | Image | Line, PIXCLKs | Frame rate |
-|---|---|---|---|
-| Binning 1 | 2592 × 1944 | 3494 | 4.68 fps |
-| Binning 2 | 1296 × 972 | 2850 | 11.4 fps |
-| Binning 2, `BinningSkipRows` | 1296 × 972 | 2158 | 15.1 fps |
-| Binning 4 | 648 × 484 | 3566 | 18.2 fps |
-| Binning 4, `BinningSkipRows` | 648 × 484 | 1490 | 43.6 fps |
+| Mode (full field of view) | Image | Line, PIXCLKs | 32 MHz | 48 MHz |
+|---|---|---|---|---|
+| Binning 1 | 2592 × 1944 | 3494 | 4.68 fps | 7.03 fps |
+| Binning 2 | 1296 × 972 | 2850 | 11.4 fps | 17.1 fps |
+| Binning 2, `BinningSkipRows` | 1296 × 972 | 2158 | 15.1 fps | 22.6 fps |
+| Binning 4 | 648 × 484 | 3566 | 18.1 fps | 27.2 fps |
+| Binning 4, `BinningSkipRows` | 648 × 484 | 1490 | 43.4 fps | 60.0 fps |
 
-Measured on the board 2026-12-20 at 32 MHz: every rate within 0.5 % of the
-table, all frames complete. (At the earlier 25 MHz the rates were 3.66 to
-33.9 fps; with `--pixclk-mhz 48` they are 1.5 times those of the table.)
+These are the sensor's readout rates (`AcquisitionFrameRate`'s maximum);
+camd caps the rate at 60 fps, which the last 48 MHz mode reaches. Measured
+on the board 2026-12-20 with the viewer on Windows, 6 s per mode: the
+received rate is within 1.5 % of the table for `BayerGR8`, for `Mono8` at
+every `DigitalBinning`, and for `RGB8` with `DigitalBinning` 2 or 4.
+`DigitalBinning` makes the image 1/2 or 1/4 the size again and does not
+change the rate. Over the 70 measurements two frames arrived incomplete
+and the capture never overflowed.
+
+`RGB8` without `DigitalBinning` is three bytes per pixel, more than the
+board sends (30 to 44 MB/s to this viewer), so fewer frames arrive
+than the sensor reads. Frames are skipped whole, none are torn:
+
+| Mode, `RGB8`, `DigitalBinning` 1 | Image | 32 MHz: received / sensor | 48 MHz: received / sensor |
+|---|---|---|---|
+| Binning 1 | 2592 × 1944 | 2.0 / 4.7 fps | 2.2 / 7.0 fps |
+| Binning 2 | 1296 × 972 | 8.2 / 11.4 fps | 8.6 / 17.1 fps |
+| Binning 2, `BinningSkipRows` | 1296 × 972 | 8.8 / 15.1 fps | 8.5 / 22.6 fps |
+| Binning 4 | 648 × 484 | 18.0 / 18.1 fps | 27.2 / 27.2 fps |
+| Binning 4, `BinningSkipRows` | 648 × 484 | 43.2 / 43.4 fps | 45.9 / 60.0 fps |
+
+48 MHz (`camd --pixclk-mhz 48`) is the fastest pixel clock this cable
+allows, with 0.5 ns of margin (see
+[Sampling the pixel bus](#sampling-the-pixel-bus)): in this measurement
+the first calibration found no sampling point and the second did. 32 MHz
+is the default.
 
 - **Columns are always binned** (averaged in the sensor): it shortens the
   row and costs nothing.
