@@ -51,6 +51,8 @@ export default defineConfig({
         ThemeProvider: "./src/components/ThemeProvider.astro",
         // Adds the Mermaid renderer (loaded only on pages with a diagram).
         Head: "./src/components/Head.astro",
+        // Shows where a page sits in the learning path, above its title.
+        PageTitle: "./src/components/PageTitle.astro",
       },
       expressiveCode: {
         shiki: {
@@ -65,10 +67,7 @@ export default defineConfig({
       sidebar: [
         {
           label: "Start",
-          items: [
-            { label: "Overview", link: "/" },
-            { label: "Learning path", link: "/#learning-path" },
-          ],
+          items: [{ label: "Learning path", link: "/" }],
         },
         ...sections.map((s) => ({
           label: s.label,

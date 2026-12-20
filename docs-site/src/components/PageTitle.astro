@@ -1,0 +1,43 @@
+---
+// Starlight's page title, with a slim bar above it on every page that belongs
+// to a phase: where the page sits in the learning path, and the neighbouring
+// phases. The links open the landing page on that phase (#phase-…).
+import Default from "@astrojs/starlight/components/PageTitle.astro";
+import { phaseOfPage } from "../lib/phases.mjs";
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const at = phaseOfPage(Astro.locals.starlightRoute.id, base);
+const phaseHref = (r) => `${base}/#phase-${r.id}`;
+---
+
+{
+  at && (
+    <nav class="phase-bar" aria-label="Learning path">
+      <a class="phase-bar-path" href={phaseHref(at.row)}>
+        <span class="phase-bar-label">Learning path</span>
+        <span class="phase-bar-tag">{at.row.tag}</span>
+        <span class="phase-bar-name">{at.row.name}</span>
+        <span class="phase-bar-count">
+          {at.row.index + 1} / {at.total}
+        </span>
+      </a>
+      <span class="phase-bar-steps">
+        {at.prev ? (
+          <a href={phaseHref(at.prev)} title={`Previous phase: ${at.prev.name}`} aria-label={`Previous phase: ${at.prev.name}`}>
+            ←
+          </a>
+        ) : (
+          <span aria-hidden="true">←</span>
+        )}
+        {at.next ? (
+          <a href={phaseHref(at.next)} title={`Next phase: ${at.next.name}`} aria-label={`Next phase: ${at.next.name}`}>
+            →
+          </a>
+        ) : (
+          <span aria-hidden="true">→</span>
+        )}
+      </span>
+    </nav>
+  )
+}
+<Default />

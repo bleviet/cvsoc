@@ -1,34 +1,30 @@
 ---
-// The four Diátaxis sections as cards, with page counts from pages.mjs.
+// The four Diátaxis sections as one quiet row of links.
 import { pages, sections, pageUrl } from "../../pages.mjs";
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, "");
-const meta = {
-  tutorials: { kicker: "Learning · practical", icon: "M4 19.5V5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2Zm0 0A2 2 0 0 0 6 22h12M9 8h6M9 12h4" },
-  "how-to": { kicker: "Working · practical", icon: "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4Z" },
-  explanation: { kicker: "Learning · theory", icon: "M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1V17h6v-.2c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2Z" },
-  reference: { kicker: "Working · theory", icon: "M4 4h16v16H4zM4 9h16M9 9v11" },
+const blurbs = {
+  tutorials: "Learn by building, step by step.",
+  "how-to": "Recipes for a job you already have.",
+  explanation: "Why it works the way it does.",
+  reference: "Commands, dependencies, projects.",
 };
 const cards = sections.map((s) => {
   const list = pages.filter((p) => p.section === s.id);
-  return { ...s, ...meta[s.id], count: list.length, href: base + pageUrl(list[0]) };
+  return { ...s, blurb: blurbs[s.id], count: list.length, href: base + pageUrl(list[0]) };
 });
 ---
 
-<div class="quadrants not-content">
+<ul class="ways not-content">
   {
     cards.map((c) => (
-      <a class={`quadrant q-${c.id}`} href={c.href}>
-        <span class="quadrant-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d={c.icon} />
-          </svg>
-        </span>
-        <span class="quadrant-kicker">{c.kicker}</span>
-        <span class="quadrant-title">{c.label}</span>
-        <span class="quadrant-blurb">{c.blurb}</span>
-        <span class="quadrant-count">{c.count} pages →</span>
-      </a>
+      <li class={`way way-${c.id}`}>
+        <a href={c.href}>
+          <span class="way-title">{c.label}</span>
+          <span class="way-blurb">{c.blurb}</span>
+          <span class="way-count">{c.count} pages</span>
+        </a>
+      </li>
     ))
   }
-</div>
+</ul>

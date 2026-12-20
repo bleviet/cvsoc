@@ -1,61 +1,35 @@
 ---
-// The learning path as a phase picker: chips grouped by track, and one panel
-// for the selected phase with its tutorial, explanation, how-to guides and
-// project pages. Built from pages.mjs, so it cannot go stale. The selected
-// phase is kept in the URL (#phase-p3), so a phase can be linked to.
-import { pages, phases, tracks, pageUrl } from "../../pages.mjs";
+// The learning path: the phases on the left, the selected phase on the right
+// with its tutorial, explanation, how-to guides and project pages. Built from
+// pages.mjs. The selected phase is kept in the URL (#phase-p3).
+import { phaseRows, tracks } from "../lib/phases.mjs";
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, "");
-const href = (p) => base + pageUrl(p);
-
-const columns = [
-  { id: "tutorials", label: "Learn", kind: "tutorial" },
-  { id: "explanation", label: "Understand", kind: "explanation" },
-  { id: "how-to", label: "Do", kind: "howto" },
-  { id: "reference", label: "Look up", kind: "reference" },
-];
-
-const rows = phases.map((phase, i) => {
-  const cells = columns.map((c) => {
-    const items = pages.filter((p) => p.phase === phase.id && p.section === c.id);
-    // Project READMEs that are tutorials also count as the project page.
-    if (c.id === "reference") {
-      for (const p of pages.filter((p) => p.phase === phase.id && p.alsoInProjects)) items.push({ ...p, label: p.alsoInProjects });
-    }
-    return { ...c, items };
-  });
-  const start = cells[0].items[0] ?? cells[3].items[0];
-  const name = phase.title.replace(/^Phase [^:]+:\s*/, "").replace(/\s*\(.*\)$/, "");
-  const track = tracks.find((t) => t.id === phase.track);
-  return { ...phase, index: i, cells, start, name, track };
-});
+const rows = phaseRows(base);
 const groups = tracks.map((t) => ({ ...t, rows: rows.filter((r) => r.track?.id === t.id) })).filter((g) => g.rows.length);
 ---
 
-<div class="lp not-content" data-lp>
-  <div class="lp-tracks" role="tablist" aria-label="Phases">
+<div class="lp not-content" id="learning-path" data-lp>
+  <div class="lp-list" role="tablist" aria-label="Phases" aria-orientation="vertical">
     {
       groups.map((g) => (
-        <div class="lp-track" role="presentation">
-          <span class="lp-track-label" role="presentation">{g.label}</span>
-          <div class="lp-chips" role="presentation">
-            {g.rows.map((r) => (
-              <button
-                type="button"
-                role="tab"
-                class="lp-chip"
-                id={`tab-${r.id}`}
-                aria-controls={`phase-${r.id}`}
-                aria-selected={r.index === 0 ? "true" : "false"}
-                tabindex={r.index === 0 ? 0 : -1}
-                data-phase={r.id}
-              >
-                <span class="lp-tag" aria-hidden="true">{r.tag}</span>
-                <span class="lp-name">{r.name}</span>
-              </button>
-            ))}
-          </div>
-        </div>
+        <>
+          <span class="lp-track" role="presentation">{g.label}</span>
+          {g.rows.map((r) => (
+            <button
+              type="button"
+              role="tab"
+              class="lp-item"
+              id={`tab-${r.id}`}
+              aria-controls={`phase-${r.id}`}
+              aria-selected={r.index === 0 ? "true" : "false"}
+              tabindex={r.index === 0 ? 0 : -1}
+            >
+              <span class="lp-tag" aria-hidden="true">{r.tag}</span>
+              <span class="lp-name">{r.name}</span>
+            </button>
+          ))}
+        </>
       ))
     }
   </div>
@@ -63,54 +37,34 @@ const groups = tracks.map((t) => ({ ...t, rows: rows.filter((r) => r.track?.id =
   {
     rows.map((r) => (
       <section class="lp-panel" id={`phase-${r.id}`} role="tabpanel" aria-labelledby={`tab-${r.id}`} hidden={r.index !== 0} tabindex="0">
-        <div class="lp-intro">
-          <p class="lp-kicker">
-            <span class="lp-tag">{r.tag}</span>
-            {r.track?.label}
-          </p>
-          <h3 class="lp-title">{r.title}</h3>
-          <p class="lp-summary">{r.summary}</p>
-          <p class="phase-folders">
-            {r.folders.map((f) => (
-              <code>{f}/</code>
-            ))}
-          </p>
-          <div class="lp-actions">
-            {r.start && (
-              <a class="lp-start" href={href(r.start)}>
-                {r.cells[0].items.length ? "Start the tutorial" : "Open the project"} <span aria-hidden="true">→</span>
-              </a>
-            )}
-            <span class="lp-step">
-              <button type="button" class="lp-nav" data-step="-1" disabled={r.index === 0} aria-label="Previous phase">
-                ←
-              </button>
-              <span class="lp-count">
-                {r.index + 1} / {rows.length}
-              </span>
-              <button type="button" class="lp-nav" data-step="1" disabled={r.index === rows.length - 1} aria-label="Next phase">
-                →
-              </button>
-            </span>
-          </div>
-        </div>
+        <p class="lp-kicker">{r.track?.label}</p>
+        <h2 class="lp-title">{r.title}</h2>
+        <p class="lp-summary">{r.summary}</p>
+        <p class="lp-folders">
+          {r.folders.map((f) => (
+            <code>{f}/</code>
+          ))}
+        </p>
+        {r.start && (
+          <a class="lp-start" href={r.start.href}>
+            {r.cells[0].items.length ? "Start the tutorial" : "Open the project"} <span aria-hidden="true">→</span>
+          </a>
+        )}
         <div class="lp-cells">
-          {r.cells.map((cell) => (
-            <div class={`phase-cell kind-${cell.kind}`}>
-              <span class="phase-cell-label">{cell.label}</span>
-              {cell.items.length ? (
+          {r.cells
+            .filter((c) => c.items.length)
+            .map((cell) => (
+              <div class={`lp-cell kind-${cell.kind}`}>
+                <span class="lp-cell-label">{cell.label}</span>
                 <ul>
                   {cell.items.map((p) => (
                     <li>
-                      <a href={href(p)}>{p.label}</a>
+                      <a href={p.href}>{p.label}</a>
                     </li>
                   ))}
                 </ul>
-              ) : (
-                <span class="phase-cell-empty">–</span>
-              )}
-            </div>
-          ))}
+              </div>
+            ))}
         </div>
       </section>
     ))
@@ -137,27 +91,20 @@ const groups = tracks.map((t) => ({ ...t, rows: rows.filter((r) => r.track?.id =
     tabs.forEach((t, i) => {
       t.addEventListener("click", () => select(i));
       t.addEventListener("keydown", (e) => {
-        const next = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+        const next = { ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
         if (next === undefined) return;
         e.preventDefault();
         select(next, { focus: true });
       });
     });
-    panels.forEach((p, i) =>
-      p.querySelectorAll<HTMLButtonElement>("[data-step]").forEach((b) =>
-        b.addEventListener("click", () => select(i + Number(b.dataset.step), { focus: true })),
-      ),
-    );
 
-    // Open the phase named in the URL, e.g. #phase-p3.
+    // Open the phase named in the URL, e.g. #phase-p3, without jumping down.
     const fromHash = () => {
       const i = panels.findIndex((p) => `#${p.id}` === location.hash);
-      if (i >= 0) {
-        select(i, { push: false });
-        root.scrollIntoView({ block: "start" });
-      }
+      if (i >= 0) select(i, { push: false });
     };
     fromHash();
+    if (location.hash.startsWith("#phase-")) requestAnimationFrame(() => scrollTo({ top: 0 }));
     window.addEventListener("hashchange", fromHash);
   }
 </script>

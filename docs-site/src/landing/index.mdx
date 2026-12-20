@@ -1,50 +1,22 @@
 ---
-title: cvsoc
+title: Learning path
 description: Cyclone V SoC on the DE10-Nano, step by step, from a blinking LED to secure boot, OTA updates and OPC UA.
-template: splash
+tableOfContents: false
 editUrl: false
 prev: false
 next: false
-hero:
-  title: Cyclone V SoC, <span class="grad">one phase at a time</span>
-  tagline: A hands-on series for the Terasic DE10-Nano. Start with pure VHDL, add Nios II, Nios V and the dual Cortex-A9, then boot Linux and Zephyr and go all the way to secure boot, network field updates and OPC UA. Every step is scripted, from the command line.
-  image:
-    file: ../../assets/hero-soc.svg
-    alt: A Cyclone V SoC with FPGA fabric and a dual-core ARM hard processor system.
-  actions:
-    - text: Start with Phase 0
-      link: "{{BASE}}/tutorials/phase0-led-blinking/"
-      icon: right-arrow
-    - text: Set up the toolchain
-      link: "{{BASE}}/tutorials/docker-dev-environment/"
-      variant: minimal
-    - text: GitHub
-      link: https://github.com/bleviet/cvsoc
-      icon: external
-      variant: minimal
 ---
 
-import Quadrants from "../../components/Quadrants.astro";
 import LearningPath from "../../components/LearningPath.astro";
+import Quadrants from "../../components/Quadrants.astro";
 
-<div class="stat-row not-content">
-  <div><strong>12</strong><span>phases</span></div>
-  <div><strong>20</strong><span>projects</span></div>
-  <div><strong>2</strong><span>soft CPUs: Nios II & Nios V/m</span></div>
-  <div><strong>2×</strong><span>ARM Cortex-A9 hard cores</span></div>
-</div>
+Cyclone V SoC on the DE10-Nano, from a blinking LED to OPC UA. Each phase builds on the one before.
+
+<LearningPath />
 
 ## Four ways to read
 
-The pages are sorted by what you need right now, following the [Diátaxis](https://diataxis.fr/) framework.
-
 <Quadrants />
-
-## Learning path
-
-Each phase builds on the one before it. Pick a phase to see its tutorial, the explanation behind it, the how-to guides for when something goes wrong, and the project's README.
-
-<LearningPath />
 
 ## Before you start
 

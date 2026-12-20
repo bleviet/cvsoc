@@ -16,7 +16,10 @@ Settings → Pages → Source: **GitHub Actions**.
 - **Page list:** `pages.mjs` puts every file into one of the four Diátaxis
   sections (tutorials, how-to guides, explanation, reference), gives it a
   short sidebar label, a URL, and the phase it belongs to. The sidebar and the
-  landing page's learning path are built from this list.
+  landing page's learning path are built from this list, and so is the bar
+  above the title of every page that belongs to a phase
+  (`src/components/PageTitle.astro`), which links back to its place in the
+  path. Each phase has a track and a one-line summary there.
 - **Preparation:** `scripts/prepare-content.mjs` copies the Markdown into
   `src/content/docs/`, takes each page title from its first heading, turns
   links to other pages into site links and links to source files into GitHub
@@ -62,7 +65,6 @@ For a host other than GitHub Pages, set `DOCS_SITE` and `DOCS_BASE`
 ## Look
 
 `src/styles/bahonavi.css` (colours, fonts: same tokens as bahonavi.com) and
-`src/styles/cvsoc.css` (landing page, section colours, diagrams). Logo
-`src/logo.svg`, tab icon `public/favicon.svg`, hero picture
-`src/assets/hero-soc.svg`. Fonts are served from the site (`public/fonts/`,
-SIL Open Font License).
+`src/styles/cvsoc.css` (learning path, phase bar, section colours, diagrams).
+Logo `src/logo.svg`, tab icon `public/favicon.svg`. Fonts are served from the
+site (`public/fonts/`, SIL Open Font License).
