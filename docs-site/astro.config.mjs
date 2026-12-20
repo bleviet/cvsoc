@@ -3,7 +3,13 @@
 // scripts/prepare-content.mjs); the page list and sidebar come from pages.mjs.
 import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
+import fs from "node:fs";
 import { pages, sections } from "./pages.mjs";
+
+// Code languages Shiki does not ship: TextMate grammars in src/grammars/.
+const grammar = (name) =>
+  JSON.parse(fs.readFileSync(new URL(`./src/grammars/${name}.tmLanguage.json`, import.meta.url), "utf8"));
+const extraLangs = ["dts", "gdb", "kconfig"].map(grammar);
 
 // GitHub Pages serves the site at https://bleviet.github.io/cvsoc/.
 // Override both for another host, e.g. DOCS_SITE=https://docs.example.com DOCS_BASE=/
@@ -46,6 +52,7 @@ export default defineConfig({
         // Adds the Mermaid renderer (loaded only on pages with a diagram).
         Head: "./src/components/Head.astro",
       },
+      expressiveCode: { shiki: { langs: extraLangs } },
       tableOfContents: { minHeadingLevel: 2, maxHeadingLevel: 3 },
       pagination: true,
       lastUpdated: false,

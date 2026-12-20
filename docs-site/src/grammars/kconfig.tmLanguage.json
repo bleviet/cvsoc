@@ -1,0 +1,116 @@
+{
+  "name": "kconfig",
+  "displayName": "Kconfig",
+  "scopeName": "source.kconfig",
+  "aliases": [
+    "defconfig"
+  ],
+  "patterns": [
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#assignment"
+    },
+    {
+      "include": "#entry"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#values"
+    }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.line.number-sign.kconfig",
+      "match": "#.*$"
+    },
+    "assignment": {
+      "match": "^\\s*(CONFIG_[A-Za-z0-9_]+)\\s*(=)\\s*(\"(?:[^\"\\\\]|\\\\.)*\"|0[xX][0-9A-Fa-f]+|-?[0-9]+|[ynm]\\b|[^\\s#]*)",
+      "captures": {
+        "1": {
+          "name": "variable.other.constant.kconfig"
+        },
+        "2": {
+          "name": "keyword.operator.assignment.kconfig"
+        },
+        "3": {
+          "patterns": [
+            {
+              "name": "string.quoted.double.kconfig",
+              "match": "\".*\""
+            },
+            {
+              "name": "constant.numeric.kconfig",
+              "match": "\\b(?:0[xX][0-9A-Fa-f]+|-?[0-9]+)\\b"
+            },
+            {
+              "name": "constant.language.boolean.kconfig",
+              "match": "\\b[ynm]\\b"
+            }
+          ]
+        }
+      }
+    },
+    "entry": {
+      "match": "^\\s*(config|menuconfig|choice|configdefault)\\s+([A-Za-z0-9_]+)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.kconfig"
+        },
+        "2": {
+          "name": "entity.name.type.symbol.kconfig"
+        }
+      }
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.kconfig",
+          "match": "^\\s*(?:menu|endmenu|choice|endchoice|if|endif|source|rsource|osource|orsource|mainmenu|comment)\\b"
+        },
+        {
+          "name": "storage.type.kconfig",
+          "match": "\\b(?:bool|tristate|string|hex|int|def_bool|def_tristate|def_int|def_hex|def_string)\\b"
+        },
+        {
+          "name": "keyword.other.kconfig",
+          "match": "^\\s*(?:prompt|default|depends\\s+on|select|imply|range|visible\\s+if|option|modules|transitional|help|---help---|optional)\\b"
+        },
+        {
+          "name": "keyword.operator.kconfig",
+          "match": "&&|\\|\\||!=|=|!|<=|>=|<|>"
+        }
+      ]
+    },
+    "values": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.kconfig",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.kconfig",
+              "match": "\\\\."
+            }
+          ]
+        },
+        {
+          "name": "constant.numeric.kconfig",
+          "match": "\\b(?:0[xX][0-9A-Fa-f]+|[0-9]+)\\b"
+        },
+        {
+          "name": "constant.language.boolean.kconfig",
+          "match": "\\b[ynm]\\b"
+        },
+        {
+          "name": "variable.other.constant.kconfig",
+          "match": "\\b[A-Z][A-Z0-9_]+\\b"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,169 @@
+{
+  "name": "dts",
+  "displayName": "Devicetree",
+  "scopeName": "source.dts",
+  "aliases": [
+    "devicetree",
+    "dtsi",
+    "overlay"
+  ],
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#preprocessor"
+    },
+    {
+      "include": "#directives"
+    },
+    {
+      "include": "#node"
+    },
+    {
+      "include": "#property"
+    },
+    {
+      "include": "#values"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.dts",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.dts",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "preprocessor": {
+      "match": "^\\s*(#\\s*(?:include|define|undef|if|ifdef|ifndef|else|elif|endif))\\b(.*)$",
+      "captures": {
+        "1": {
+          "name": "keyword.control.directive.dts"
+        },
+        "2": {
+          "patterns": [
+            {
+              "include": "#strings"
+            },
+            {
+              "name": "string.quoted.other.lt-gt.include.dts",
+              "match": "<[^>]+>"
+            }
+          ]
+        }
+      }
+    },
+    "directives": {
+      "name": "keyword.control.directive.dts",
+      "match": "/(?:dts-v1|plugin|delete-node|delete-property|include|memreserve|bits|omit-if-no-ref)/"
+    },
+    "node": {
+      "match": "(?:([A-Za-z_][\\w-]*)(:)\\s*)?(/|&[A-Za-z_][\\w-]*|[A-Za-z_][\\w,.+-]*(?:@[0-9A-Fa-fx,]+)?)\\s*(?=\\{)",
+      "captures": {
+        "1": {
+          "name": "entity.name.function.label.dts"
+        },
+        "2": {
+          "name": "punctuation.separator.label.dts"
+        },
+        "3": {
+          "patterns": [
+            {
+              "match": "^(&)([\\w-]+)$",
+              "captures": {
+                "1": {
+                  "name": "keyword.operator.reference.dts"
+                },
+                "2": {
+                  "name": "variable.other.reference.dts"
+                }
+              }
+            },
+            {
+              "match": "^([^@]+)(@)(.*)$",
+              "captures": {
+                "1": {
+                  "name": "entity.name.tag.dts"
+                },
+                "2": {
+                  "name": "punctuation.separator.address.dts"
+                },
+                "3": {
+                  "name": "constant.numeric.address.dts"
+                }
+              }
+            },
+            {
+              "name": "entity.name.tag.dts",
+              "match": ".+"
+            }
+          ]
+        }
+      }
+    },
+    "property": {
+      "match": "([A-Za-z_#][\\w,.+#?-]*)\\s*(?==|;)",
+      "captures": {
+        "1": {
+          "name": "variable.other.property.dts"
+        }
+      }
+    },
+    "values": {
+      "patterns": [
+        {
+          "include": "#strings"
+        },
+        {
+          "match": "(&)([A-Za-z_][\\w-]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.operator.reference.dts"
+            },
+            "2": {
+              "name": "variable.other.reference.dts"
+            }
+          }
+        },
+        {
+          "name": "constant.numeric.hex.dts",
+          "match": "\\b0[xX][0-9A-Fa-f]+[uUlL]*\\b"
+        },
+        {
+          "name": "constant.numeric.decimal.dts",
+          "match": "\\b[0-9]+[uUlL]*\\b"
+        },
+        {
+          "name": "constant.other.macro.dts",
+          "match": "\\b[A-Z][A-Z0-9_]+\\b"
+        },
+        {
+          "name": "keyword.operator.dts",
+          "match": "&&|\\|\\||<<|>>|[|^~!+*/%<>=-]"
+        },
+        {
+          "name": "punctuation.terminator.dts",
+          "match": ";"
+        }
+      ]
+    },
+    "strings": {
+      "name": "string.quoted.double.dts",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.dts",
+          "match": "\\\\."
+        }
+      ]
+    }
+  }
+}

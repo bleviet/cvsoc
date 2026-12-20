@@ -33,6 +33,15 @@ Settings → Pages → Source: **GitHub Actions**.
    Order in the list is order in the sidebar.
 3. `npm run build`.
 
+## Code highlighting
+
+Shiki colours the code blocks. For languages it does not ship, the site has
+its own TextMate grammars in `src/grammars/` (`dts`, `gdb`, `kconfig`),
+registered in `astro.config.mjs`. To add one, drop a `<lang>.tmLanguage.json`
+there and add its name to `extraLangs`. Use scopes the Night Owl themes colour
+(`keyword`, `string`, `constant.numeric`, `entity.name.tag`, `variable`, …).
+Astro caches rendered pages in `.astro/`: delete it to see grammar changes.
+
 ## Edit locally
 
 Needs Node.js 22.12 or newer.

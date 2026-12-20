@@ -1,0 +1,124 @@
+{
+  "name": "gdb",
+  "displayName": "GDB",
+  "scopeName": "source.gdb",
+  "aliases": [
+    "gdbinit",
+    "gdbscript"
+  ],
+  "patterns": [
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#define"
+    },
+    {
+      "include": "#echo"
+    },
+    {
+      "include": "#command"
+    },
+    {
+      "include": "#values"
+    }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.line.number-sign.gdb",
+      "match": "#.*$"
+    },
+    "define": {
+      "match": "^\\s*(define|document|define-prefix)\\s+([\\w-]+)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.gdb"
+        },
+        "2": {
+          "name": "entity.name.function.gdb"
+        }
+      }
+    },
+    "echo": {
+      "begin": "^\\s*(echo)\\b",
+      "end": "$",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.other.command.gdb"
+        }
+      },
+      "contentName": "string.unquoted.gdb",
+      "patterns": [
+        {
+          "name": "constant.character.escape.gdb",
+          "match": "\\\\."
+        }
+      ]
+    },
+    "command": {
+      "patterns": [
+        {
+          "match": "^\\s*(end|if|else|while|loop_break|loop_continue)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.control.gdb"
+            }
+          }
+        },
+        {
+          "match": "^\\s*(x|print|p|output|display|call)(/[0-9]*[xduotacfsizr]*[bhwg]?[xduotacfsizr]*)?\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.command.gdb"
+            },
+            "2": {
+              "name": "constant.other.format.gdb"
+            }
+          }
+        },
+        {
+          "match": "^\\s*(target|load|file|symbol-file|add-symbol-file|break|b|tbreak|hbreak|thbreak|rbreak|watch|rwatch|awatch|delete|d|disable|enable|condition|ignore|commands|continue|c|run|r|start|starti|step|s|stepi|si|next|n|nexti|ni|finish|until|advance|jump|kill|detach|attach|backtrace|bt|where|frame|f|up|down|info|i|set|show|list|l|disassemble|monitor|mon|source|shell|quit|q|thread|layout|focus|tui|restore|dump|reset|set\\s+var|ptype|whatis|examine|interrupt)\\b(?:\\s+(remote|extended-remote|registers|breakpoints|frame|locals|args|threads|reg|all-registers|var|variable|confirm|pagination|architecture|sysroot|substitute-path|print))?",
+          "captures": {
+            "1": {
+              "name": "keyword.other.command.gdb"
+            },
+            "2": {
+              "name": "support.type.subcommand.gdb"
+            }
+          }
+        }
+      ]
+    },
+    "values": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.gdb",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.gdb",
+              "match": "\\\\."
+            }
+          ]
+        },
+        {
+          "name": "variable.other.register.gdb",
+          "match": "\\$[A-Za-z_][\\w]*|\\$[0-9]*"
+        },
+        {
+          "name": "constant.numeric.hex.gdb",
+          "match": "\\b0[xX][0-9A-Fa-f]+\\b"
+        },
+        {
+          "name": "constant.numeric.decimal.gdb",
+          "match": "\\b[0-9]+\\b"
+        },
+        {
+          "name": "keyword.operator.gdb",
+          "match": "[=*&+|<>!-]"
+        }
+      ]
+    }
+  }
+}
