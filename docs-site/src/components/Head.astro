@@ -1,93 +1,14 @@
 ---
-// Starlight's Head plus the Mermaid renderer. Many pages draw diagrams in
+// Starlight's Head plus the diagram scripts. Many pages draw diagrams in
 // ```mermaid fences; prepare-content.mjs turns those into <pre class="mermaid">.
 // Mermaid is bundled with the site (no CDN) and loaded only on pages that
-// have a diagram. Diagrams are drawn again when the theme changes.
+// have a diagram. See src/scripts/mermaid.ts and src/scripts/diagram-zoom.ts.
 import Default from "@astrojs/starlight/components/Head.astro";
 ---
 
 <Default><slot /></Default>
 
 <script>
-  const blocks = [...document.querySelectorAll<HTMLElement>("pre.mermaid")];
-  if (blocks.length) {
-    for (const b of blocks) b.dataset.src = b.textContent ?? "";
-    const { default: mermaid } = await import("mermaid");
-
-    const palette = (dark: boolean) =>
-      dark
-        ? {
-            background: "#0c1123",
-            primaryColor: "#111833",
-            primaryTextColor: "#d4deee",
-            primaryBorderColor: "#00c8e6",
-            secondaryColor: "#1a1530",
-            tertiaryColor: "#0f1a2c",
-            lineColor: "#7a8fa8",
-            textColor: "#d4deee",
-            noteBkgColor: "#2a1a24",
-            noteTextColor: "#f3f6fc",
-            noteBorderColor: "#dd2476",
-            clusterBkg: "#0a0f1f",
-            clusterBorder: "#4b5c76",
-            actorBkg: "#111833",
-            actorBorder: "#00c8e6",
-            signalColor: "#b3c1d6",
-          }
-        : {
-            background: "#f8fafd",
-            primaryColor: "#f1f4fb",
-            primaryTextColor: "#0d1120",
-            primaryBorderColor: "#006ea3",
-            secondaryColor: "#fdecef",
-            tertiaryColor: "#e8f2f8",
-            lineColor: "#3d5370",
-            textColor: "#0d1120",
-            noteBkgColor: "#fff1ec",
-            noteTextColor: "#0d1120",
-            noteBorderColor: "#dd2476",
-            clusterBkg: "#eef2f9",
-            clusterBorder: "#8798b2",
-            actorBkg: "#f1f4fb",
-            actorBorder: "#006ea3",
-            signalColor: "#1b2840",
-          };
-
-    let running = false;
-    const render = async () => {
-      if (running) return;
-      running = true;
-      const dark = document.documentElement.dataset.theme === "dark";
-      mermaid.initialize({
-        startOnLoad: false,
-        theme: "base",
-        darkMode: dark,
-        fontFamily: "Manrope, system-ui, sans-serif",
-        themeVariables: palette(dark),
-        securityLevel: "strict",
-        // Natural size: wide diagrams scroll sideways instead of shrinking
-        // until the text is unreadable.
-        ...Object.fromEntries(
-          ["flowchart", "sequence", "class", "state", "er", "gantt", "journey", "gitGraph", "mindmap", "timeline", "block"].map(
-            (k) => [k, { useMaxWidth: false }],
-          ),
-        ),
-      });
-      for (const b of blocks) {
-        b.removeAttribute("data-processed");
-        b.textContent = b.dataset.src ?? "";
-      }
-      try {
-        await mermaid.run({ nodes: blocks, suppressErrors: true });
-      } finally {
-        running = false;
-      }
-    };
-
-    await render();
-    new MutationObserver(render).observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["data-theme"],
-    });
-  }
+  import { renderDiagrams } from "../scripts/mermaid";
+  renderDiagrams();
 </script>

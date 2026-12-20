@@ -350,11 +350,12 @@
 #starlight__sidebar .top-level > li:nth-child(4) > details > summary .group-label::before { background: var(--cv-explanation); }
 #starlight__sidebar .top-level > li:nth-child(5) > details > summary .group-label::before { background: var(--cv-reference); }
 
-/* ── Mermaid diagrams: card frame, scroll when wider than the column ── */
+/* ── Mermaid diagrams: fit the column; click opens the zoom viewer ── */
 pre.mermaid {
+  position: relative;
   margin: 1.5rem 0;
   padding: 1.25rem;
-  overflow-x: auto;
+  overflow: hidden;
   text-align: center;
   border: 1px solid var(--cv-line);
   border-radius: 0.9rem;
@@ -368,8 +369,143 @@ pre.mermaid[data-processed] {
   white-space: normal;
 }
 pre.mermaid svg {
-  max-width: none;
+  max-width: 100%;
   height: auto;
+}
+pre.mermaid[data-zoomable] {
+  cursor: zoom-in;
+  transition: border-color 0.2s var(--cv-ease);
+}
+pre.mermaid[data-zoomable]:hover,
+pre.mermaid[data-zoomable]:focus-visible {
+  border-color: color-mix(in srgb, var(--bn-brand-2) 50%, transparent);
+}
+pre.mermaid[data-zoomable]:focus-visible {
+  outline: 2px solid var(--sl-color-accent);
+  outline-offset: 2px;
+}
+/* "Enlarge" badge, top right. */
+pre.mermaid[data-zoomable]::after {
+  content: "";
+  position: absolute;
+  top: 0.6rem;
+  right: 0.6rem;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.55rem;
+  border: 1px solid var(--cv-line);
+  background:
+    no-repeat center / 1rem
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23dd2476' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7'/%3E%3C/svg%3E"),
+    var(--sl-color-black);
+  opacity: 0.75;
+  transition: opacity 0.2s var(--cv-ease);
+}
+pre.mermaid[data-zoomable]:hover::after,
+pre.mermaid[data-zoomable]:focus-visible::after {
+  opacity: 1;
+}
+
+/* Zoom viewer */
+:root.dz-open {
+  overflow: hidden;
+}
+dialog.dz {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--sl-color-black);
+  color: var(--sl-color-gray-1);
+  outline: none;
+  overflow: hidden;
+}
+dialog.dz::backdrop {
+  background: rgba(5, 8, 17, 0.5);
+  backdrop-filter: blur(6px);
+}
+.dz-bar {
+  position: absolute;
+  top: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.3rem;
+  border: 1px solid var(--cv-line);
+  border-radius: 0.9rem;
+  background: var(--cv-card);
+  box-shadow: var(--cv-shadow);
+}
+.dz-btn {
+  min-width: 2.4rem;
+  height: 2.2rem;
+  padding: 0 0.6rem;
+  border: 0;
+  border-radius: 0.6rem;
+  background: transparent;
+  color: var(--sl-color-gray-1);
+  font: 600 0.9rem var(--sl-font);
+  cursor: pointer;
+}
+.dz-btn:hover {
+  background: var(--sl-color-accent-low);
+  color: var(--sl-color-white);
+}
+.dz-btn:focus-visible {
+  outline: 2px solid var(--sl-color-accent);
+}
+.dz-btn[data-action="close"] {
+  margin-left: 0.35rem;
+  background: var(--bn-grad);
+  color: #fff;
+}
+.dz-level {
+  min-width: 3.4rem;
+  text-align: center;
+  font: 600 0.82rem var(--sl-font);
+  color: var(--sl-color-gray-3);
+  font-variant-numeric: tabular-nums;
+}
+.dz-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+}
+.dz-stage.dragging {
+  cursor: grabbing;
+}
+.dz-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+.dz-canvas svg {
+  display: block;
+  max-width: none;
+}
+.dz-hint {
+  position: absolute;
+  bottom: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0.35rem 0.8rem;
+  border-radius: 999px;
+  background: var(--cv-card);
+  border: 1px solid var(--cv-line);
+  color: var(--sl-color-gray-3);
+  font-size: 0.8rem;
+  pointer-events: none;
+  white-space: nowrap;
 }
 
 /* Blockquotes (used for "Series:" and "Applies to:" headers) as soft cards. */
