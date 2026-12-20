@@ -52,7 +52,13 @@ export default defineConfig({
         // Adds the Mermaid renderer (loaded only on pages with a diagram).
         Head: "./src/components/Head.astro",
       },
-      expressiveCode: { shiki: { langs: extraLangs } },
+      expressiveCode: {
+        shiki: {
+          langs: extraLangs,
+          // The docs use GitHub's names; Shiki calls these languages differently.
+          langAlias: { sshconfig: "ssh-config", systemverilog: "system-verilog" },
+        },
+      },
       tableOfContents: { minHeadingLevel: 2, maxHeadingLevel: 3 },
       pagination: true,
       lastUpdated: false,
