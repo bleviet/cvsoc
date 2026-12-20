@@ -904,8 +904,12 @@ under the tabs says what happened;
 the display settings act at once and stay in the browser. The region is
 drawn to scale inside the full field of view and can be dragged. Over the
 image: status, frame rate, size and format, and buttons for fit or 1:1,
-mirror and full screen. Keys: Space starts or stops, F fits, M mirrors,
-S saves, C hides the controls. Fault counters turn red for 30 s after
+histogram, mirror and full screen. The histogram is drawn in the line
+under the image, so the picture stays centred with nothing over it; it is
+of the frame as the camera sent it (red, green and blue; the color filters for
+`BayerGR8`), with the share of clipped pixels: it shows the exposure, not
+the page's own brightness or color settings. Keys: Space starts or stops,
+F fits, M mirrors, H shows the histogram, S saves, C hides the controls. Fault counters turn red for 30 s after
 they grow. The fonts come from Google Fonts; offline the page falls back
 to the system's.
 

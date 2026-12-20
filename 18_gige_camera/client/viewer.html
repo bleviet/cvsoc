@@ -16,7 +16,7 @@
     --brand: #ff512f; --brand-2: #dd2476;
     --grad: linear-gradient(135deg, #ff512f 0%, #dd2476 100%);
     --node-cyan: #4facfe; --node-pink: #f5576c; --node-purple: #da22ff;
-    --chart-1: #4facfe; --chart-6: #f4a44a; --chart-7: #56d4b0;
+    --chart-1: #4facfe; --chart-4: #f5576c; --chart-6: #f4a44a; --chart-7: #56d4b0;
     --chart-grid: rgba(255,255,255,0.06); --chart-axis: rgba(255,255,255,0.12);
     --hero-glow-1: rgba(255,81,47,0.10); --hero-glow-2: rgba(0,242,254,0.07);
     --good: var(--chart-7); --warn: var(--chart-6); --bad: var(--node-pink);
@@ -31,7 +31,7 @@
     --line: rgba(0,0,0,0.14); --text: #0d1120; --muted: #3d5370;
     --accent: #006ea3; --nav-bg: rgba(232,236,245,0.93); --shadow: 0 20px 60px rgba(0,0,0,0.12);
     --node-cyan: #005e9e; --node-pink: #b51c3c; --node-purple: #8a0ea8;
-    --chart-1: #005e9e; --chart-6: #b06000; --chart-7: #1a7a62;
+    --chart-1: #005e9e; --chart-4: #b51c3c; --chart-6: #b06000; --chart-7: #1a7a62;
     --chart-grid: rgba(0,0,0,0.05); --chart-axis: rgba(0,0,0,0.12);
     --hero-glow-1: rgba(255,81,47,0.09); --hero-glow-2: rgba(0,110,163,0.08);
     --field: rgba(255,255,255,0.55);
@@ -212,14 +212,17 @@
   #health { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--good); flex: none; }
   #health::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
   #health.bad { color: var(--bad); }
-  .stats { display: flex; gap: 20px; margin: 0 0 0 auto; min-width: 0; }
+  /* One line of figures: what does not fit wraps below it, out of sight. */
+  .stats { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 20px; margin: 0; flex: 1 1 0;
+           min-width: 0; max-height: 36px; overflow: hidden; }
+  .stat { white-space: nowrap; }
   .stat dt { color: var(--muted); font-size: 11px; line-height: 1.3; }
   .stat dd { margin: 0; font: 700 0.95rem/1.3 var(--display); font-variant-numeric: tabular-nums; }
   .stat.bad dd { color: var(--bad); }
   .stat.bad dt::after { content: " ●"; color: var(--bad); }
 
   /* ── The stage */
-  main { position: relative; min-width: 0; overflow: auto; display: flex;
+  main { position: relative; min-width: 0; overflow: auto; display: flex; box-sizing: border-box;
          background-image: linear-gradient(var(--chart-grid) 1px, transparent 1px),
                            linear-gradient(90deg, var(--chart-grid) 1px, transparent 1px);
          background-size: 32px 32px; background-position: center; }
@@ -257,6 +260,15 @@
   .tools button.wide { width: auto; padding: 0 10px; gap: 6px; display: flex; font-size: 12.5px; }
   .tools button:hover:not(:disabled) { background: var(--surface); border-color: transparent; }
   .tools button[aria-pressed="true"] { border-color: transparent; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  /* The histogram sits in the strip under the image, never over the picture. */
+  #histo { margin: 0; display: flex; align-items: center; gap: 10px; flex: none; }
+  #histo[hidden] { display: none; }
+  #histoCanvas { display: block; width: 256px; height: 52px; background: none; box-shadow: none; border-radius: 0;
+                 border-bottom: 1px solid var(--chart-axis); }
+  #histo figcaption { display: flex; flex-direction: column; font-size: 11.5px; line-height: 1.35;
+                      color: var(--muted); font-variant-numeric: tabular-nums; }
+  #histoClip { color: var(--text); font-weight: 500; }
+  #histoClip.warn { color: var(--warn); }
   #probe { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; white-space: pre; }
 
   #empty[hidden] { display: none; }
@@ -275,9 +287,10 @@
   body.busy .frame { opacity: .55; transition: opacity .2s; }
 
   /* Fewer figures as the window narrows; tighter spacing as it gets lower. */
-  @media (max-width: 1500px) { .stat:nth-child(7) { display: none; } }
-  @media (max-width: 1380px) { #health { display: none; } }
-  @media (max-width: 1240px) { .stat:nth-child(2) { display: none; } .rate svg { display: none; } }
+  @media (max-width: 1700px) { .stat:nth-child(7) { display: none; } #health { display: none; } }
+  @media (max-width: 1500px) { .rate svg { display: none; } .stat:nth-child(2) { display: none; } }
+  @media (max-width: 1320px) { #histoCanvas { width: 180px; } .stat:nth-child(6) { display: none; } }
+  @media (max-width: 1120px) { #histo figcaption { display: none; } .stat:nth-child(5) { display: none; } }
   @media (max-height: 800px) {
     .field { margin-top: 9px; } label.switch { margin-top: 8px; }
     .panel h2 { margin-top: 12px; padding-top: 11px; }
@@ -439,7 +452,7 @@
         <input id="brightness" type="range" min="-1" max="3" step="0.1" value="0">
       </div>
       <label class="switch"><span>Display curve (sRGB)</span><input id="curve" type="checkbox" checked></label>
-      <p class="keys"><kbd>Space</kbd> start or stop · <kbd>F</kbd> fit or 1:1 · <kbd>M</kbd> mirror<br><kbd>S</kbd> save · <kbd>C</kbd> hide the controls</p>
+      <p class="keys"><kbd>Space</kbd> start or stop · <kbd>F</kbd> fit or 1:1 · <kbd>M</kbd> mirror<br><kbd>H</kbd> histogram · <kbd>S</kbd> save · <kbd>C</kbd> hide the controls</p>
     </div>
   </div>
 
@@ -467,6 +480,9 @@
       <button id="fitBtn" class="icon wide" aria-pressed="true" aria-label="Fit the image to the window, or show it 1:1 (F)" title="Fit to the window, or 1:1 (F)">
         <svg viewBox="0 0 24 24"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/></svg><span>Fit</span>
       </button>
+      <button id="histoBtn" class="icon" aria-pressed="false" aria-label="Histogram of the received frame (H)" title="Histogram of the received frame (H)">
+        <svg viewBox="0 0 24 24"><path d="M4 20V13M8 20V8M12 20V4M16 20v-9M20 20v-5"/></svg>
+      </button>
       <button id="mirrorBtn" class="icon" aria-pressed="false" aria-label="Mirror left and right, for a camera that faces you (M)" title="Mirror: left and right exchanged, for a camera that faces you. Saved images and coordinates stay the camera's. (M)">
         <svg viewBox="0 0 24 24"><path d="M12 3v18M8.5 7 4 12l4.5 5zM15.5 7 20 12l-4.5 5z"/></svg>
       </button>
@@ -487,6 +503,10 @@
       <polyline id="sparkLine" points=""/>
     </svg>
   </div>
+  <figure id="histo" hidden>
+    <canvas id="histoCanvas" width="256" height="52" role="img" aria-label="Histogram of the received frame: red, green and blue"></canvas>
+    <figcaption><span>Histogram</span><span id="histoClip"></span></figcaption>
+  </figure>
   <div id="health">Every frame arrived whole</div>
   <dl class="stats">
     <div class="stat"><dt>Frame</dt><dd id="sSize">–</dd></div>
@@ -641,8 +661,22 @@ function drawRgb(data, w, h) {
     layout();
   }
   const out = new Uint32Array(image.data.buffer);
-  for (let i = 0, j = 0, n = w * h; i < n; i++, j += 3)
-    out[i] = 0xFF000000 | data[j + 2] << 16 | data[j + 1] << 8 | data[j];
+  const gain = Math.pow(2, Number($("brightness").value));
+  if (gain === 1) {
+    for (let i = 0, j = 0, n = w * h; i < n; i++, j += 3)
+      out[i] = 0xFF000000 | data[j + 2] << 16 | data[j + 1] << 8 | data[j];
+  } else {
+    // Brightness works on light: undo the camera's sRGB curve (if it is
+    // on), scale, and apply it again.
+    const srgb = !state || state.config.gamma_srgb === 1;
+    const decode = v => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    const t = Uint8Array.from({length: 256}, (_, v) => {
+      const light = Math.min(1, gain * (srgb ? decode(v / 255) : v / 255));
+      return Math.round(255 * (srgb ? encode(light) : light));
+    });
+    for (let i = 0, j = 0, n = w * h; i < n; i++, j += 3)
+      out[i] = 0xFF000000 | t[data[j + 2]] << 16 | t[data[j + 1]] << 8 | t[data[j]];
+  }
   ctx.putImageData(image, 0, 0);
   $("sWb").textContent = "in the camera";
   $("empty").hidden = true;
@@ -700,6 +734,7 @@ async function frames() {
             measureWb(data, last.width, last.height);
           displayControls(last.format);
           draw();
+          histogram();
           $("sSize").textContent = $("hudSize").textContent = `${last.width} × ${last.height}`;
           $("hudFormat").textContent = FORMAT_NAMES[last.format] || "";
           $("sMean").textContent = mean(data).toFixed(1);
@@ -918,8 +953,8 @@ function displayControls(format) {
   displayFormat = format;
   const bayer = format === BAYER_GR8, rgb = format === RGB8;
   $("view").disabled = $("wb").disabled = $("colorStrength").disabled = !bayer;
-  $("brightness").disabled = $("curve").disabled = rgb;
-  $("displayNote").textContent = rgb ? "RGB8 arrives finished from the camera's pipeline: nothing to adjust here."
+  $("curve").disabled = rgb;
+  $("displayNote").textContent = rgb ? "RGB8 arrives finished from the camera: only brightness is adjusted here. Color correction and the sRGB curve are on the Capture tab; the other controls here develop raw Bayer frames."
                                : bayer ? "Raw frames are developed in this page. Changes show at once and stay in the browser."
                                : "Mono8 is shown as it is; brightness and the display curve apply.";
   syncSegments();
@@ -942,8 +977,16 @@ function layout() {
   stage.classList.toggle("fit", view.fit);
   let w = canvas.width, h = canvas.height;
   if (view.fit) {
-    const k = Math.min((stage.clientWidth - 96) / w, (stage.clientHeight - 128) / h);
+    // Room for the chips above and the tools below, the same on both
+    // sides: the picture is in the middle of the stage.
+    const pad = {top: 64, right: 48, bottom: 64, left: 48};
+    const sw = stage.clientWidth, sh = stage.clientHeight;
+    const scale = p => Math.min((sw - p.left - p.right) / w, (sh - p.top - p.bottom) / h);
+    const k = scale(pad);
+    stage.style.padding = `${pad.top}px ${pad.right}px ${pad.bottom}px ${pad.left}px`;
     w = Math.max(1, Math.floor(w * k)); h = Math.max(1, Math.floor(h * k));
+  } else {
+    stage.style.padding = "";
   }
   canvas.style.width = w + "px";
   canvas.style.height = h + "px";
@@ -1117,12 +1160,73 @@ canvas.onmousemove = e => {
 };
 canvas.onmouseleave = () => { $("probe").textContent = ""; };
 
+// ── Histogram of the frame as the camera sent it (not of the page's own
+// brightness or color settings): what the exposure looks like. Red, green
+// and blue for RGB8 and for the color filters of BayerGR8, one curve for
+// Mono8. The height is the square root of the count, so small peaks show.
+const histo = {on: localStorage.getItem("histo") !== "0"};
+function histogram() {
+  $("histo").hidden = !histo.on;
+  $("histoBtn").setAttribute("aria-pressed", histo.on);
+  if (!histo.on || !last) return;
+  const {data, width: w, height: h, format} = last;
+  const bins = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
+  let n = 0, clipped = 0;
+  if (format === RGB8) {
+    const step = Math.max(1, Math.floor(w * h / 60000)) | 1;
+    for (let i = 0; i < w * h; i += step) {
+      const r = data[3 * i], g = data[3 * i + 1], b = data[3 * i + 2];
+      bins[0][r]++; bins[1][g]++; bins[2][b]++; n++;
+      if (r >= 250 || g >= 250 || b >= 250) clipped++;
+    }
+  } else if (format === BAYER_GR8) {
+    const step = 2 * Math.max(1, Math.floor(Math.sqrt(w * h / 4 / 40000)));
+    for (let y = 0; y + 1 < h; y += step)
+      for (let x = 0; x + 1 < w; x += step) {
+        const g1 = data[y * w + x], r = data[y * w + x + 1], b = data[(y + 1) * w + x], g2 = data[(y + 1) * w + x + 1];
+        bins[0][r]++; bins[1][(g1 + g2) >> 1]++; bins[2][b]++; n++;
+        if (r >= 250 || g1 >= 250 || g2 >= 250 || b >= 250) clipped++;
+      }
+  } else {
+    const step = Math.max(1, Math.floor(w * h / 60000)) | 1;
+    for (let i = 0; i < w * h; i += step) { bins[1][data[i]]++; n++; if (data[i] >= 250) clipped++; }
+  }
+  const c = $("histoCanvas"), g = c.getContext("2d"), k = Math.max(1, Math.round(devicePixelRatio || 1));
+  if (c.width !== 256 * k) { c.width = 256 * k; c.height = 52 * k; }
+  const W = c.width, H = c.height, css = getComputedStyle(document.documentElement);
+  const mono = format !== RGB8 && format !== BAYER_GR8;
+  // Scale to the highest bin inside the range: a clipped peak at an end
+  // would flatten everything else (it is drawn cut off instead).
+  let top = 1;
+  for (const b of bins) for (let i = 2; i < 254; i++) if (b[i] > top) top = b[i];
+  g.clearRect(0, 0, W, H);
+  g.lineWidth = k; g.lineJoin = "round";
+  const curves = mono ? [[bins[1], css.getPropertyValue("--text")]]
+                      : [[bins[0], css.getPropertyValue("--chart-4")], [bins[1], css.getPropertyValue("--chart-7")],
+                         [bins[2], css.getPropertyValue("--chart-1")]];
+  for (const [b, color] of curves) {
+    g.beginPath();
+    g.moveTo(0, H);
+    for (let i = 0; i < 256; i++)
+      g.lineTo((i + 0.5) * W / 256, H - (H - k) * Math.min(1, Math.sqrt(b[i] / top)));
+    g.lineTo(W, H);
+    g.strokeStyle = color.trim(); g.fillStyle = color.trim();
+    g.globalAlpha = 0.22; g.fill();
+    g.globalAlpha = 0.95; g.stroke();
+  }
+  g.globalAlpha = 1;
+  const share = 100 * clipped / Math.max(1, n);
+  $("histoClip").textContent = share >= 0.05 ? `${share.toFixed(1)} % clipped` : "nothing clipped";
+  $("histoClip").classList.toggle("warn", share >= 1);
+}
+$("histoBtn").onclick = () => { histo.on = !histo.on; localStorage.setItem("histo", histo.on ? "1" : "0"); histogram(); layout(); };
+
 // ── Keys: space starts and stops, F fits, M mirrors, S saves, C hides the controls.
 document.addEventListener("keydown", e => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, select, textarea, button")) return;
   const key = e.key.toLowerCase();
   const button = key === " " ? "startStop" : key === "f" ? "fitBtn" : key === "m" ? "mirrorBtn"
-               : key === "s" ? "save" : key === "c" ? "railBtn" : null;
+               : key === "h" ? "histoBtn" : key === "s" ? "save" : key === "c" ? "railBtn" : null;
   if (!button) return;
   e.preventDefault();
   $(button).click();
@@ -1142,6 +1246,7 @@ async function poll() {
 }
 
 syncSegments();
+histogram();
 layout();
 poll();
 frames();
