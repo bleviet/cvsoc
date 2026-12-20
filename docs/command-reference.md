@@ -8,7 +8,7 @@
 
 ## How to read this reference
 
-Commands in this project are invoked through **`make` targets** inside each phase's `quartus/` directory, always running inside the `cvsoc/quartus:23.1` Docker container. The sections below document every command by *category*. Use the [Per-phase quick-reference](#per-phase-quick-reference) table at the end to look up which targets are available for a specific phase.
+Commands in this project are invoked through **`make` targets** inside each phase's `quartus/` directory, always running inside the `cvsoc/quartus:23.1` Docker container. The sections below document every command by *category*. Use the [Per-phase quick-reference](#15-per-phase-quick-reference) table at the end to look up which targets are available for a specific phase.
 
 **Variable overrides** are listed alongside the targets and tools that use them. Any variable can be set on the `make` command line:
 
