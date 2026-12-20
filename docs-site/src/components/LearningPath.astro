@@ -1,0 +1,163 @@
+---
+// The learning path as a phase picker: chips grouped by track, and one panel
+// for the selected phase with its tutorial, explanation, how-to guides and
+// project pages. Built from pages.mjs, so it cannot go stale. The selected
+// phase is kept in the URL (#phase-p3), so a phase can be linked to.
+import { pages, phases, tracks, pageUrl } from "../../pages.mjs";
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const href = (p) => base + pageUrl(p);
+
+const columns = [
+  { id: "tutorials", label: "Learn", kind: "tutorial" },
+  { id: "explanation", label: "Understand", kind: "explanation" },
+  { id: "how-to", label: "Do", kind: "howto" },
+  { id: "reference", label: "Look up", kind: "reference" },
+];
+
+const rows = phases.map((phase, i) => {
+  const cells = columns.map((c) => {
+    const items = pages.filter((p) => p.phase === phase.id && p.section === c.id);
+    // Project READMEs that are tutorials also count as the project page.
+    if (c.id === "reference") {
+      for (const p of pages.filter((p) => p.phase === phase.id && p.alsoInProjects)) items.push({ ...p, label: p.alsoInProjects });
+    }
+    return { ...c, items };
+  });
+  const start = cells[0].items[0] ?? cells[3].items[0];
+  const name = phase.title.replace(/^Phase [^:]+:\s*/, "").replace(/\s*\(.*\)$/, "");
+  const track = tracks.find((t) => t.id === phase.track);
+  return { ...phase, index: i, cells, start, name, track };
+});
+const groups = tracks.map((t) => ({ ...t, rows: rows.filter((r) => r.track?.id === t.id) })).filter((g) => g.rows.length);
+---
+
+<div class="lp not-content" data-lp>
+  <div class="lp-tracks" role="tablist" aria-label="Phases">
+    {
+      groups.map((g) => (
+        <div class="lp-track" role="presentation">
+          <span class="lp-track-label" role="presentation">{g.label}</span>
+          <div class="lp-chips" role="presentation">
+            {g.rows.map((r) => (
+              <button
+                type="button"
+                role="tab"
+                class="lp-chip"
+                id={`tab-${r.id}`}
+                aria-controls={`phase-${r.id}`}
+                aria-selected={r.index === 0 ? "true" : "false"}
+                tabindex={r.index === 0 ? 0 : -1}
+                data-phase={r.id}
+              >
+                <span class="lp-tag" aria-hidden="true">{r.tag}</span>
+                <span class="lp-name">{r.name}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ))
+    }
+  </div>
+
+  {
+    rows.map((r) => (
+      <section class="lp-panel" id={`phase-${r.id}`} role="tabpanel" aria-labelledby={`tab-${r.id}`} hidden={r.index !== 0} tabindex="0">
+        <div class="lp-intro">
+          <p class="lp-kicker">
+            <span class="lp-tag">{r.tag}</span>
+            {r.track?.label}
+          </p>
+          <h3 class="lp-title">{r.title}</h3>
+          <p class="lp-summary">{r.summary}</p>
+          <p class="phase-folders">
+            {r.folders.map((f) => (
+              <code>{f}/</code>
+            ))}
+          </p>
+          <div class="lp-actions">
+            {r.start && (
+              <a class="lp-start" href={href(r.start)}>
+                {r.cells[0].items.length ? "Start the tutorial" : "Open the project"} <span aria-hidden="true">→</span>
+              </a>
+            )}
+            <span class="lp-step">
+              <button type="button" class="lp-nav" data-step="-1" disabled={r.index === 0} aria-label="Previous phase">
+                ←
+              </button>
+              <span class="lp-count">
+                {r.index + 1} / {rows.length}
+              </span>
+              <button type="button" class="lp-nav" data-step="1" disabled={r.index === rows.length - 1} aria-label="Next phase">
+                →
+              </button>
+            </span>
+          </div>
+        </div>
+        <div class="lp-cells">
+          {r.cells.map((cell) => (
+            <div class={`phase-cell kind-${cell.kind}`}>
+              <span class="phase-cell-label">{cell.label}</span>
+              {cell.items.length ? (
+                <ul>
+                  {cell.items.map((p) => (
+                    <li>
+                      <a href={href(p)}>{p.label}</a>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <span class="phase-cell-empty">–</span>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+    ))
+  }
+</div>
+
+<script>
+  for (const root of document.querySelectorAll<HTMLElement>("[data-lp]")) {
+    const tabs = [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    const panels = tabs.map((t) => document.getElementById(t.getAttribute("aria-controls")!)!);
+
+    const select = (i: number, { focus = false, push = true } = {}) => {
+      i = Math.max(0, Math.min(tabs.length - 1, i));
+      tabs.forEach((t, j) => {
+        const on = i === j;
+        t.setAttribute("aria-selected", String(on));
+        t.tabIndex = on ? 0 : -1;
+        panels[j].hidden = !on;
+      });
+      if (focus) tabs[i].focus();
+      if (push) history.replaceState(null, "", `#${panels[i].id}`);
+    };
+
+    tabs.forEach((t, i) => {
+      t.addEventListener("click", () => select(i));
+      t.addEventListener("keydown", (e) => {
+        const next = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+        if (next === undefined) return;
+        e.preventDefault();
+        select(next, { focus: true });
+      });
+    });
+    panels.forEach((p, i) =>
+      p.querySelectorAll<HTMLButtonElement>("[data-step]").forEach((b) =>
+        b.addEventListener("click", () => select(i + Number(b.dataset.step), { focus: true })),
+      ),
+    );
+
+    // Open the phase named in the URL, e.g. #phase-p3.
+    const fromHash = () => {
+      const i = panels.findIndex((p) => `#${p.id}` === location.hash);
+      if (i >= 0) {
+        select(i, { push: false });
+        root.scrollIntoView({ block: "start" });
+      }
+    };
+    fromHash();
+    window.addEventListener("hashchange", fromHash);
+  }
+</script>

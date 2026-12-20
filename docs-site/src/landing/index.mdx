@@ -3,6 +3,8 @@ title: cvsoc
 description: Cyclone V SoC on the DE10-Nano, step by step, from a blinking LED to secure boot, OTA updates and OPC UA.
 template: splash
 editUrl: false
+prev: false
+next: false
 hero:
   title: Cyclone V SoC, <span class="grad">one phase at a time</span>
   tagline: A hands-on series for the Terasic DE10-Nano. Start with pure VHDL, add Nios II, Nios V and the dual Cortex-A9, then boot Linux and Zephyr and go all the way to secure boot, network field updates and OPC UA. Every step is scripted, from the command line.
@@ -23,7 +25,7 @@ hero:
 ---
 
 import Quadrants from "../../components/Quadrants.astro";
-import PhaseMatrix from "../../components/PhaseMatrix.astro";
+import LearningPath from "../../components/LearningPath.astro";
 
 <div class="stat-row not-content">
   <div><strong>12</strong><span>phases</span></div>
@@ -34,15 +36,15 @@ import PhaseMatrix from "../../components/PhaseMatrix.astro";
 
 ## Four ways to read
 
-The pages are sorted by what you need right now, following the [Diátaxis](https://diataxis.fr/) framework. **Tutorials** teach you by building. **How-to guides** solve a problem you already have. **Explanations** say why things work. **Reference** is for looking things up.
+The pages are sorted by what you need right now, following the [Diátaxis](https://diataxis.fr/) framework.
 
 <Quadrants />
 
 ## Learning path
 
-Each phase builds on the one before it. Every row lists the tutorial to follow, the explanation behind it, the how-to guides for when something goes wrong, and the project's own README.
+Each phase builds on the one before it. Pick a phase to see its tutorial, the explanation behind it, the how-to guides for when something goes wrong, and the project's README.
 
-<PhaseMatrix />
+<LearningPath />
 
 ## Before you start
 
