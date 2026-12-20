@@ -9,7 +9,7 @@ import { pages, sections } from "./pages.mjs";
 // Code languages Shiki does not ship: TextMate grammars in src/grammars/.
 const grammar = (name) =>
   JSON.parse(fs.readFileSync(new URL(`./src/grammars/${name}.tmLanguage.json`, import.meta.url), "utf8"));
-const extraLangs = ["dts", "gdb", "kconfig"].map(grammar);
+const extraLangs = ["dts", "gdb", "kconfig", "armasm", "ld", "u-boot"].map(grammar);
 
 // GitHub Pages serves the site at https://bleviet.github.io/cvsoc/.
 // Override both for another host, e.g. DOCS_SITE=https://docs.example.com DOCS_BASE=/

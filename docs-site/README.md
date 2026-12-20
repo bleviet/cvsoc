@@ -36,10 +36,13 @@ Settings → Pages → Source: **GitHub Actions**.
 ## Code highlighting
 
 Shiki colours the code blocks. For languages it does not ship, the site has
-its own TextMate grammars in `src/grammars/` (`dts`, `gdb`, `kconfig`),
+its own TextMate grammars in `src/grammars/` (`dts`, `gdb`, `kconfig`,
+`armasm`, `ld`, `u-boot`),
 registered in `astro.config.mjs`. To add one, drop a `<lang>.tmLanguage.json`
 there and add its name to `extraLangs`. Use scopes the Night Owl themes colour
-(`keyword`, `string`, `constant.numeric`, `entity.name.tag`, `variable`, …).
+(`keyword`, `string`, `constant.numeric`, `entity.name.tag`, `variable`, …),
+and check both themes: some scopes, such as `entity.name.class`, are black in
+the light theme.
 Astro caches rendered pages in `.astro/`: delete it to see grammar changes.
 
 ## Edit locally

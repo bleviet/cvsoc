@@ -1,0 +1,123 @@
+{
+  "name": "ld",
+  "displayName": "Linker script",
+  "scopeName": "source.ld",
+  "aliases": [
+    "linker-script",
+    "lds"
+  ],
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#region"
+    },
+    {
+      "include": "#section"
+    },
+    {
+      "include": "#values"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.block.ld",
+          "begin": "/\\*",
+          "end": "\\*/"
+        },
+        {
+          "name": "comment.line.double-slash.ld",
+          "match": "//.*$"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.ld",
+          "match": "\\b(?:MEMORY|SECTIONS|PHDRS|VERSION|ENTRY|INCLUDE|INPUT|GROUP|OUTPUT|OUTPUT_FORMAT|OUTPUT_ARCH|SEARCH_DIR|STARTUP|TARGET|INSERT|AFTER|BEFORE|REGION_ALIAS|NOCROSSREFS|ASSERT|EXTERN|FORCE_COMMON_ALLOCATION)\\b"
+        },
+        {
+          "name": "support.function.ld",
+          "match": "\\b(?:ORIGIN|LENGTH|ADDR|LOADADDR|SIZEOF|SIZEOF_HEADERS|ALIGN|ALIGNOF|ABSOLUTE|DEFINED|NEXT|MAX|MIN|BLOCK|LOG2CEIL|SEGMENT_START|CONSTANT|DATA_SEGMENT_ALIGN|DATA_SEGMENT_END|DATA_SEGMENT_RELRO_END)\\b(?=\\s*\\()"
+        },
+        {
+          "name": "storage.modifier.ld",
+          "match": "\\b(?:KEEP|PROVIDE|PROVIDE_HIDDEN|HIDDEN|SORT|SORT_BY_NAME|SORT_BY_ALIGNMENT|SORT_BY_INIT_PRIORITY|EXCLUDE_FILE|AT|NOLOAD|DSECT|COPY|INFO|OVERLAY|ONLY_IF_RO|ONLY_IF_RW|FILL|BYTE|SHORT|LONG|QUAD|SQUAD|CREATE_OBJECT_SYMBOLS|CONSTRUCTORS)\\b"
+        },
+        {
+          "name": "support.constant.ld",
+          "match": "\\b(?:COMMON)\\b"
+        }
+      ]
+    },
+    "region": {
+      "patterns": [
+        {
+          "match": "(>|\\bAT\\s*>)\\s*([A-Za-z_][\\w]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.operator.ld"
+            },
+            "2": {
+              "name": "entity.name.tag.region.ld"
+            }
+          }
+        },
+        {
+          "match": "^\\s*([A-Za-z_][\\w]*)\\s*(\\([rwxaiRWXAIl!]+\\))?\\s*(:)(?=\\s*ORIGIN|\\s*org|\\s*o\\s*=)",
+          "captures": {
+            "1": {
+              "name": "entity.name.tag.region.ld"
+            },
+            "2": {
+              "name": "storage.type.attributes.ld"
+            },
+            "3": {
+              "name": "punctuation.separator.ld"
+            }
+          }
+        }
+      ]
+    },
+    "section": {
+      "name": "string.regexp.section.ld",
+      "match": "(?<![\\w*])\\.[A-Za-z_][\\w.]*\\*?"
+    },
+    "values": {
+      "patterns": [
+        {
+          "name": "constant.numeric.ld",
+          "match": "\\b(?:0[xX][0-9A-Fa-f]+|[0-9]+)[KMG]?\\b"
+        },
+        {
+          "name": "variable.language.location-counter.ld",
+          "match": "(?<![\\w.])\\.(?![\\w.])"
+        },
+        {
+          "name": "keyword.operator.wildcard.ld",
+          "match": "\\*"
+        },
+        {
+          "name": "keyword.operator.ld",
+          "match": "[=+\\-/&|<>!~]|<<|>>"
+        },
+        {
+          "name": "variable.other.symbol.ld",
+          "match": "\\b[A-Za-z_][\\w]*\\b"
+        },
+        {
+          "name": "string.quoted.double.ld",
+          "begin": "\"",
+          "end": "\""
+        }
+      ]
+    }
+  }
+}

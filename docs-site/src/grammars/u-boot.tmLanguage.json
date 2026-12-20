@@ -1,0 +1,96 @@
+{
+  "name": "u-boot",
+  "displayName": "U-Boot console",
+  "scopeName": "source.u-boot",
+  "aliases": [
+    "uboot",
+    "u-boot-console"
+  ],
+  "patterns": [
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#command"
+    },
+    {
+      "include": "#values"
+    }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.line.number-sign.u-boot",
+      "match": "(?<=^|\\s)#.*$"
+    },
+    "command": {
+      "match": "^\\s*(=>|U-Boot>|SOCFPGA_CYCLONE5\\s*#|#)?\\s*([A-Za-z][\\w.-]*)",
+      "captures": {
+        "1": {
+          "name": "comment.other.prompt.u-boot"
+        },
+        "2": {
+          "name": "keyword.other.command.u-boot"
+        }
+      }
+    },
+    "values": {
+      "patterns": [
+        {
+          "name": "keyword.operator.separator.u-boot",
+          "match": ";|&&|\\|\\|"
+        },
+        {
+          "match": "(\\$)(\\{)?([A-Za-z_][\\w]*)(\\})?",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.variable.u-boot"
+            },
+            "2": {
+              "name": "punctuation.definition.variable.u-boot"
+            },
+            "3": {
+              "name": "variable.other.env.u-boot"
+            },
+            "4": {
+              "name": "punctuation.definition.variable.u-boot"
+            }
+          }
+        },
+        {
+          "match": "\\b(mmc|usb|sata|scsi|nand|sf|virtio|ide|host)\\s+([0-9]+(?::[0-9a-fA-F]+)?)",
+          "captures": {
+            "1": {
+              "name": "support.type.interface.u-boot"
+            },
+            "2": {
+              "name": "constant.numeric.device.u-boot"
+            }
+          }
+        },
+        {
+          "name": "constant.numeric.hex.u-boot",
+          "match": "\\b(?:0[xX])?[0-9A-Fa-f]*[0-9][0-9A-Fa-f]*\\b"
+        },
+        {
+          "name": "string.quoted.single.u-boot",
+          "begin": "'",
+          "end": "'"
+        },
+        {
+          "name": "string.quoted.double.u-boot",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "include": "#values"
+            }
+          ]
+        },
+        {
+          "name": "string.unquoted.path.u-boot",
+          "match": "[\\w./-]+\\.(?:itb|its|img|bin|rbf|dtb|dtbo|scr|fit|ub|uimg|elf|gz)\\b"
+        }
+      ]
+    }
+  }
+}
