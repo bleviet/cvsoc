@@ -148,9 +148,25 @@ int main(void)
     }
 
     /* Dead band: a frame at the target changes nothing. */
-    set = (struct ae_setting){ 20000, 2.0 };
+    set = (struct ae_setting){ 20000, 1.0 };
     s = (struct ae_stats){ .mean = AE_TARGET_DEFAULT + 3 };
     CHECK(ae_step(&limits, &s, &set) == 0);
+
+    /* At the target with gain, after the frame time has grown (a slower
+     * mode): exposure takes over from gain at the same brightness, once. */
+    set = (struct ae_setting){ 20000, 3.0 };
+    s = (struct ae_stats){ .mean = AE_TARGET_DEFAULT + 3 };
+    CHECK(ae_step(&limits, &s, &set) == 1);
+    CHECK(fabs(set.exposure_us * set.gain - 60000) < 1e-6 && set.gain == 1.0);
+    CHECK(ae_step(&limits, &s, &set) == 0);
+    {
+        struct ae_limits fast = limits;
+
+        fast.exposure_max_us = 30000;           /* not enough: some gain stays */
+        set = (struct ae_setting){ 20000, 3.0 };
+        CHECK(ae_step(&fast, &s, &set) == 1);
+        CHECK(fabs(set.exposure_us - 30000) < 1e-6 && fabs(set.gain - 2.0) < 1e-9);
+    }
 
     /* Too dark: exposure rises before gain, and by at most 8x per step. */
     set = (struct ae_setting){ 10000, 1.0 };

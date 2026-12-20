@@ -139,14 +139,21 @@ int ae_step(const struct ae_limits *l, const struct ae_stats *s, struct ae_setti
     if (signal < 0.5)
         signal = 0.5;                   /* black: step up by the maximum */
     ratio = want / signal;
-    if (fabs(ratio - 1.0) <= AE_DEAD_BAND)
-        return 0;
-    /* Clipping hides how far over the target a bright frame is: step down at
-     * least 2x while much of it clips. A few clipped highlights (a lamp, a
-     * window) are normal at the right exposure and do not count. */
-    if (ratio < 1.0 && s->clipped > AE_CLIP_FRACTION && ratio > 0.5)
-        ratio = 0.5;
-    ratio = clampd(ratio, 1.0 / AE_STEP_MAX, AE_STEP_MAX);
+    if (fabs(ratio - 1.0) <= AE_DEAD_BAND) {
+        /* Bright enough: keep the brightness. The split below may still
+         * change: when the frame time has grown (a slower mode), exposure
+         * takes over from gain, or the image would stay as noisy as the
+         * faster mode needed it. */
+        ratio = 1.0;
+    } else {
+        /* Clipping hides how far over the target a bright frame is: step
+         * down at least 2x while much of it clips. A few clipped highlights
+         * (a lamp, a window) are normal at the right exposure and do not
+         * count. */
+        if (ratio < 1.0 && s->clipped > AE_CLIP_FRACTION && ratio > 0.5)
+            ratio = 0.5;
+        ratio = clampd(ratio, 1.0 / AE_STEP_MAX, AE_STEP_MAX);
+    }
 
     /* Exposure first (no noise cost), gain once exposure is at its limit. */
     total = set->exposure_us * set->gain * ratio;
@@ -154,7 +161,7 @@ int ae_step(const struct ae_limits *l, const struct ae_stats *s, struct ae_setti
     gain = clampd(total / exposure, l->gain_min, l->gain_max);
 
     if (fabs(exposure / set->exposure_us - 1.0) < 0.01 && fabs(gain / set->gain - 1.0) < 0.01)
-        return 0;                       /* at a limit */
+        return 0;                       /* on target, or at a limit */
     set->exposure_us = exposure;
     set->gain = gain;
     return 1;
