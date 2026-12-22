@@ -43,21 +43,30 @@ echo "Output: ${RBF_FILE}"
 echo ""
 
 # The conversion command
+CPF_LOG=$(mktemp)
+trap 'rm -f "$CPF_LOG"' EXIT
 set +e
 quartus_cpf -c \
     --key "${KEY_FILE}:${KEY_ID}" \
     --option=bitstream_compression=on \
     --option=create_ekp_file=on \
-    "$SOF_FILE" "$RBF_FILE"
-CPF_EXIT_CODE=$?
+    "$SOF_FILE" "$RBF_FILE" 2>&1 | tee "$CPF_LOG"
+CPF_EXIT_CODE=${PIPESTATUS[0]}
 set -e
+
+# Only the missing licence of the Lite edition is expected. Anything else, such
+# as a damaged key file, is a real error.
+if [ $CPF_EXIT_CODE -ne 0 ] && ! grep -q 213052 "$CPF_LOG"; then
+    echo "Error: quartus_cpf failed (exit code $CPF_EXIT_CODE)." >&2
+    exit $CPF_EXIT_CODE
+fi
 
 if [ $CPF_EXIT_CODE -ne 0 ]; then
     echo "═══════════════════════════════════════════════════════════════"
     echo "  NOTE ON QUARTUS LITE EDITION"
     echo "═══════════════════════════════════════════════════════════════"
-    echo "If you saw 'Error (213052): Design security feature is not enabled',"
-    echo "this is expected! Bitstream encryption (AES-256) requires"
+    echo "'Error (213052): Design security feature is not enabled'"
+    echo "is expected! Bitstream encryption (AES-256) requires"
     echo "Quartus Prime Standard or Pro Edition."
     echo ""
     echo "Quartus Prime Lite (used in this tutorial) does not support"

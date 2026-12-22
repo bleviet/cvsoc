@@ -36,7 +36,8 @@ echo ""
 echo "Note: Downloading required tools (u-boot-tools, device-tree-compiler) inside Docker..."
 
 # Run mkimage in an Ubuntu container so we have the required tools
-docker run --rm --user root \
+# shellcheck disable=SC2086  # DOCKER_RUN_ARGS holds several arguments
+docker run --rm ${DOCKER_RUN_ARGS:-} --user root \
     -v "$(pwd)/..:/work" \
     -w /work/13_secure_boot \
     ubuntu:22.04 \
