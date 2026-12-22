@@ -16,7 +16,10 @@
 #   docker run --rm -v $(pwd):/work cvsoc/quartus:23.1 \
 #     bash -c "cd /work/<project>/quartus && make all"
 
-FROM raetro/quartus:23.1
+# Another base image with Quartus and the Nios II EDS in /opt/intelFPGA:
+#   docker build --build-arg BASE_IMAGE=<image> -t cvsoc/quartus:23.1 common/docker/
+ARG BASE_IMAGE=raetro/quartus:23.1
+FROM ${BASE_IMAGE}
 
 # The base image is Debian 9 (stretch).  The main mirrors no longer carry
 # stretch packages, so we pin to the snapshot archive at a known-good date.
@@ -33,6 +36,10 @@ RUN echo "deb http://snapshot.debian.org/archive/debian/${DEBIAN_SNAPSHOT} stret
         gdb-arm-none-eabi                                                     \
         openssh-client                                                        && \
     rm -rf /var/lib/apt/lists/*
+
+# Some base images leave the Java of Quartus readable only for root. The Makefiles
+# run the container as your user, and Platform Designer needs Java.
+RUN find /opt/intelFPGA/quartus/linux64/jre64 ! -perm -o+r -exec chmod o+rX {} + 2>/dev/null || true
 
 # Smoke-test: verify every added binary is on PATH
 RUN arm-linux-gnueabihf-gcc  --version | head -1 && \
