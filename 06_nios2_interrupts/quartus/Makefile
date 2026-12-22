@@ -18,7 +18,6 @@ NEEDS_SOFTWARE_TOOLS ?= 0
 
 include ../../common/make/quartus-version.mk
 
-UNAME_SHIM = $(REPO_ROOT)/common/docker/uname_shim.sh
 
 # Nios II GDB server port (nios2-gdb-server listens here; GDB clients connect to it)
 GDB_PORT     ?= 2345
@@ -69,26 +68,16 @@ app: bsp
 
 check_timing:
 	$(call QTOOL,python3 $(QROOT)/00_led_blinking/scripts/check_timing_slacks.py \
-	  $(REVISION_NAME).sta.rpt 2>/dev/null || true)
+	  $(REVISION_NAME).sta.rpt)
 
 program-sof: usb-ready $(REVISION_NAME).sof
 	$(QUARTUS_PROGRAM)
 
-# download-elf / terminal / gdb-server need the uname shim and
-# --privileged / -it mounts that QTOOL does not provide; they are written
-# as raw docker run commands.
 download-elf: usb-ready $(APP_DIR)/nios2_interrupts.elf
-	docker run --rm --user $$(id -u):$$(id -g) --privileged \
-	  -v $(REPO_ROOT):/work \
-	  -v $(UNAME_SHIM):/usr/local/bin/uname:ro \
-	  $(DOCKER_IMAGE) \
-	  nios2-download -g /work/$(PROJECT_NAME)/software/app/nios2_interrupts.elf
+	$(call JTAG_RUN,nios2-download -g software/app/nios2_interrupts.elf)
 
 terminal: usb-ready
-	docker run --rm --user $$(id -u):$$(id -g) -it --privileged \
-	  -v $(UNAME_SHIM):/usr/local/bin/uname:ro \
-	  $(DOCKER_IMAGE) \
-	  nios2-terminal
+	$(call JTAG_RUN,nios2-terminal)
 
 # ── GDB server ────────────────────────────────────────────────────────────────
 # close-gdb-port: Stops any running Docker container that currently publishes
@@ -109,31 +98,16 @@ close-gdb-port:
 # The server resets the Nios II CPU and waits for a connection on
 # localhost:$(GDB_PORT).  --tcppersist keeps it alive after GDB disconnects.
 gdb-server: close-gdb-port usb-ready
-	docker run --rm --user $$(id -u):$$(id -g) -it --privileged \
-	  -p $(GDB_PORT):$(GDB_PORT) \
-	  -v $(REPO_ROOT):/work \
-	  -v $(UNAME_SHIM):/usr/local/bin/uname:ro \
-	  $(DOCKER_IMAGE) \
-	  bash -c '/opt/intelFPGA/quartus/bin/jtagd && sleep 2 && \
-	    nios2-gdb-server \
-	      --tcpport $(GDB_PORT) \
-	      --tcppersist \
-	      --tcpdebug; \
-	    kill $$(pgrep jtagd) 2>/dev/null || true'
+	$(call JTAG_RUN,nios2-gdb-server --tcpport $(GDB_PORT) --tcppersist --tcpdebug,-p $(GDB_PORT):$(GDB_PORT))
 
 # ── GDB TUI session ───────────────────────────────────────────────────────────
 # Opens nios2-elf-gdb in TUI mode (source + assembly split view).
 # Requires gdb-server to be running first (make gdb-server in another terminal).
 gdb-tui: $(APP_DIR)/nios2_interrupts.elf
-	docker run --rm -it \
-	  --network host \
-	  -e TERM=$(TERM) \
-	  -v $(REPO_ROOT):/work \
-	  $(DOCKER_IMAGE) \
-	  nios2-elf-gdb -tui \
+	$(call QTOOL_GDB,nios2-elf-gdb -tui \
 	    -ex "set pagination off" \
-	    -x /work/$(PROJECT_NAME)/scripts/nios2_interrupts.gdb \
-	    /work/$(PROJECT_NAME)/software/app/nios2_interrupts.elf
+	    -x ../scripts/nios2_interrupts.gdb \
+	    ../software/app/nios2_interrupts.elf)
 
 clean:
 	$(call QTOOL, \

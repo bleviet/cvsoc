@@ -19,7 +19,7 @@ all:
 	  quartus_sh -t de10_nano_project.tcl && \
 	  quartus_sh --flow compile $(PROJECT_NAME) -c $(REVISION_NAME) && \
 	  python3 $(QROOT)/00_led_blinking/scripts/check_timing_slacks.py \
-	    $(REVISION_NAME).sta.rpt 2>/dev/null || true)
+	    $(REVISION_NAME).sta.rpt)
 
 project:
 	$(call QTOOL,quartus_sh -t de10_nano_project.tcl)
@@ -29,7 +29,7 @@ compile:
 
 check_timing:
 	$(call QTOOL,python3 $(QROOT)/00_led_blinking/scripts/check_timing_slacks.py \
-	  $(REVISION_NAME).sta.rpt 2>/dev/null || true)
+	  $(REVISION_NAME).sta.rpt)
 
 program-sof: usb-ready $(REVISION_NAME).sof
 	$(QUARTUS_PROGRAM)

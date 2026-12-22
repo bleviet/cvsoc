@@ -15,6 +15,8 @@
 #   Terminal 2:  make gdb                 (runs this script, opens GDB prompt)
 
 # ── 1. Connect to nios2-gdb-server ───────────────────────────────────────────
+# nios2-gdb-server needs a few seconds for its first answers.
+set remotetimeout 30
 target remote localhost:2345
 
 # ── 2. Load ELF sections into Nios II on-chip RAM ────────────────────────────

@@ -91,11 +91,10 @@ program-sof: usb-ready $(REVISION_NAME).sof
 	$(QUARTUS_PROGRAM)
 
 download-elf: usb-ready
-	$(call QTOOL,$(NIOSV_ENV) \
-	  niosv-download --go $(QROOT)/$(PROJECT_NAME)/software/app/build/niosv_interrupts.elf)
+	$(call JTAG_RUN,$(NIOSV_ENV) niosv-download --go software/app/build/niosv_interrupts.elf)
 
 terminal: usb-ready
-	$(call QTOOL,$(NIOSV_ENV) juart-terminal)
+	$(call JTAG_RUN,$(NIOSV_ENV) juart-terminal)
 
 # ── RISC-V GDB server ─────────────────────────────────────────────────────────
 # Nios V is debugged with the Ashling RiscFree GDB server (ash-riscv-gdb-server)
@@ -117,15 +116,15 @@ close-gdb-port:
 # connect. Run this in one terminal, then run 'make gdb-tui' in a second
 # terminal. Requires the RiscFree toolchain on PATH (niosv-shell).
 gdb-server: close-gdb-port usb-ready
-	$(call QTOOL,$(NIOSV_ENV) \
+	$(call JTAG_RUN,$(NIOSV_ENV) \
 	  ash-riscv-gdb-server --auto-detect true --probe-type usb-blaster-2 \
-	    --gdb-port $(GDB_PORT))
+	    --gdb-port $(GDB_PORT),-p $(GDB_PORT):$(GDB_PORT))
 
 # ── RISC-V GDB TUI session ────────────────────────────────────────────────────
 # Opens riscv32-unknown-elf-gdb in TUI mode. Requires gdb-server to be running
 # first (make gdb-server in another terminal) and the RiscFree toolchain.
-gdb-tui: usb-ready
-	$(call QTOOL,$(NIOSV_ENV) \
+gdb-tui:
+	$(call QTOOL_GDB,$(NIOSV_ENV) \
 	  riscv32-unknown-elf-gdb -tui \
 	    -ex "set pagination off" \
 	    -ex "set arch riscv:rv32" \

@@ -19,7 +19,6 @@ NEEDS_SOFTWARE_TOOLS ?= 0
 
 include ../../common/make/quartus-version.mk
 
-UNAME_SHIM = $(REPO_ROOT)/common/docker/uname_shim.sh
 
 # Nios II GDB server port
 GDB_PORT     ?= 2345
@@ -30,19 +29,21 @@ GDB_PORT     ?= 2345
 
 # all: reuses Phase 4 (06_nios2_interrupts) hardware + BSP, then copies the
 # bitstream/BSP into this project and builds the debug application.
+# The other project is built only if that was not done before.
 all:
 	@echo "═══════════════════════════════════════════════════════════════"
 	@echo "  08_nios2_debug reuses 06_nios2_interrupts hardware + BSP"
 	@echo "═══════════════════════════════════════════════════════════════"
-	$(MAKE) -C $(REPO_ROOT)/06_nios2_interrupts/quartus all
+	[ -f $(REPO_ROOT)/06_nios2_interrupts/quartus/de10_nano.sof ] && [ -d $(REPO_ROOT)/06_nios2_interrupts/software/bsp/HAL ] || \
+	  $(MAKE) -C $(REPO_ROOT)/06_nios2_interrupts/quartus all
 	@echo "Copying bitstream and BSP from 06_nios2_interrupts..."
 	$(call QTOOL, \
-	  mkdir -p /work/$(PROJECT_NAME)/software/bsp /work/$(PROJECT_NAME)/software/app && \
-	  rm -f /work/$(PROJECT_NAME)/quartus/$(REVISION_NAME).sof && \
-	  cp /work/06_nios2_interrupts/quartus/de10_nano.sof /work/$(PROJECT_NAME)/quartus/$(REVISION_NAME).sof && \
-	  rm -rf /work/$(PROJECT_NAME)/software/bsp/* && \
-	  cp -r /work/06_nios2_interrupts/software/bsp/* /work/$(PROJECT_NAME)/software/bsp/ && \
-	  make -C /work/$(PROJECT_NAME)/software/app)
+	  mkdir -p $(QROOT)/$(PROJECT_NAME)/software/bsp $(QROOT)/$(PROJECT_NAME)/software/app && \
+	  rm -f $(QROOT)/$(PROJECT_NAME)/quartus/$(REVISION_NAME).sof && \
+	  cp $(QROOT)/06_nios2_interrupts/quartus/de10_nano.sof $(QROOT)/$(PROJECT_NAME)/quartus/$(REVISION_NAME).sof && \
+	  rm -rf $(QROOT)/$(PROJECT_NAME)/software/bsp/* && \
+	  cp -r $(QROOT)/06_nios2_interrupts/software/bsp/* $(QROOT)/$(PROJECT_NAME)/software/bsp/ && \
+	  make -C $(QROOT)/$(PROJECT_NAME)/software/app)
 
 $(QSYS_FILE): $(QSYS_TCL)
 	$(call QTOOL,cd ../qsys && qsys-script --script=nios2_system.tcl)
@@ -72,26 +73,16 @@ app: bsp
 
 check_timing:
 	$(call QTOOL,python3 $(QROOT)/00_led_blinking/scripts/check_timing_slacks.py \
-	  $(REVISION_NAME).sta.rpt 2>/dev/null || true)
+	  $(REVISION_NAME).sta.rpt)
 
 program-sof: usb-ready $(REVISION_NAME).sof
 	$(QUARTUS_PROGRAM)
 
-# download-elf / terminal / gdb-server need the uname shim and
-# --privileged / -it mounts that QTOOL does not provide; they are written
-# as raw docker run commands.
 download-elf: usb-ready $(APP_DIR)/nios2_debug.elf
-	docker run --rm --user $$(id -u):$$(id -g) --privileged \
-	  -v $(REPO_ROOT):/work \
-	  -v $(UNAME_SHIM):/usr/local/bin/uname:ro \
-	  $(DOCKER_IMAGE) \
-	  nios2-download -g /work/$(PROJECT_NAME)/software/app/nios2_debug.elf
+	$(call JTAG_RUN,nios2-download -g software/app/nios2_debug.elf)
 
 terminal: usb-ready
-	docker run --rm --user $$(id -u):$$(id -g) -it --privileged \
-	  -v $(UNAME_SHIM):/usr/local/bin/uname:ro \
-	  $(DOCKER_IMAGE) \
-	  nios2-terminal
+	$(call JTAG_RUN,nios2-terminal)
 
 # ── GDB server ────────────────────────────────────────────────────────────────
 # Run this in one terminal, then run 'make gdb' in a second terminal.
@@ -99,30 +90,16 @@ terminal: usb-ready
 # localhost:$(GDB_PORT).  nios2-gdb-server requires jtagd to be running
 # inside the container; the shim disables WSL detection inside Docker.
 gdb-server: usb-ready
-	docker run --rm --user $$(id -u):$$(id -g) -it --privileged \
-	  -p $(GDB_PORT):$(GDB_PORT) \
-	  -v $(REPO_ROOT):/work \
-	  -v $(UNAME_SHIM):/usr/local/bin/uname:ro \
-	  $(DOCKER_IMAGE) \
-	  bash -c '/opt/intelFPGA/quartus/bin/jtagd && sleep 2 && \
-	    nios2-gdb-server \
-	      --tcpport $(GDB_PORT) \
-	      --tcppersist \
-	      --tcpdebug; \
-	    kill $$(pgrep jtagd) 2>/dev/null || true'
+	$(call JTAG_RUN,nios2-gdb-server --tcpport $(GDB_PORT) --tcppersist --tcpdebug,-p $(GDB_PORT):$(GDB_PORT))
 
 # ── Interactive GDB session ───────────────────────────────────────────────────
 # Connects nios2-elf-gdb to the running gdb-server (started with 'make gdb-server').
 # The GDB init script loads the ELF, sets a breakpoint at set_led(), and continues.
 gdb: $(APP_DIR)/nios2_debug.elf
-	docker run --rm --user $$(id -u):$$(id -g) -it \
-	  --network host \
-	  -v $(REPO_ROOT):/work \
-	  $(DOCKER_IMAGE) \
-	  nios2-elf-gdb \
+	$(call QTOOL_GDB,nios2-elf-gdb \
 	    -ex "set pagination off" \
-	    -x /work/$(PROJECT_NAME)/scripts/nios2_debug.gdb \
-	    /work/$(PROJECT_NAME)/software/app/nios2_debug.elf
+	    -x ../scripts/nios2_debug.gdb \
+	    ../software/app/nios2_debug.elf)
 
 clean:
 	$(call QTOOL, \

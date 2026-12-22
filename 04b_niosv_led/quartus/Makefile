@@ -75,11 +75,10 @@ program-sof: usb-ready $(REVISION_NAME).sof
 	$(QUARTUS_PROGRAM)
 
 download-elf: usb-ready
-	$(call QTOOL,$(NIOSV_ENV) \
-	  niosv-download --go $(QROOT)/$(PROJECT_NAME)/software/app/build/niosv_led.elf)
+	$(call JTAG_RUN,$(NIOSV_ENV) niosv-download --go software/app/build/niosv_led.elf)
 
 terminal: usb-ready
-	$(call QTOOL,$(NIOSV_ENV) juart-terminal)
+	$(call JTAG_RUN,$(NIOSV_ENV) juart-terminal)
 
 clean:
 	$(call QTOOL, \
