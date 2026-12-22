@@ -1,0 +1,277 @@
+{
+  "page": "tutorials/phase7-ethernet",
+  "source": "docs/tutorial_phase7_ethernet.md",
+  "phase": "p7",
+  "checks": ["quartus", "tools", "buildroot"],
+  "steps": [
+    {
+      "id": "setup",
+      "kind": "setup",
+      "title": "Check your setup"
+    },
+    {
+      "id": "tools",
+      "title": "Build the tools image",
+      "note": "A small Docker image with the ARM compiler and GDB. It is needed once for all phases.",
+      "dir": "workbench",
+      "target": "tools-image",
+      "done_when": "tools",
+      "stages": "docker",
+      "locks": ["tools-image"]
+    },
+    {
+      "id": "rbf",
+      "title": "Prepare the FPGA bitstream",
+      "note": "Converts the bitstream of Phase 3. If Phase 3 was not built yet, it is built first.",
+      "dir": "11_ethernet_hps_led",
+      "target": "rbf",
+      "sources": ["10_linux_led/de10_nano.rbf"],
+      "outputs": ["11_ethernet_hps_led/de10_nano.rbf"],
+      "stages": "quartus-hps",
+      "locks": ["11_ethernet_hps_led", "10_linux_led", "05_hps_led"]
+    },
+    {
+      "id": "linux",
+      "title": "Build the Linux system",
+      "note": "Downloads and compiles the cross compiler, the kernel, U-Boot and the programs. The first time takes 15 to 30 minutes and about 10 GB.",
+      "dir": "11_ethernet_hps_led",
+      "target": "buildroot",
+      "needs": ["rbf"],
+      "sources": ["11_ethernet_hps_led/br2-external/configs/*", "11_ethernet_hps_led/br2-external/board/de10_nano/*", "11_ethernet_hps_led/software/led_server/led_server.c"],
+      "outputs": ["11_ethernet_hps_led/buildroot-2024.11.1/output/images/sdcard.img"],
+      "stages": "buildroot",
+      "locks": ["11_ethernet_hps_led"]
+    },
+    {
+      "id": "card",
+      "kind": "manual",
+      "title": "Write the SD card",
+      "needs": ["linux"],
+      "note": "This erases the card, so you do it yourself. Find the name of the card with lsblk and check it twice.",
+      "commands": [
+        "lsblk",
+        "make -C 11_ethernet_hps_led flash SDCARD=/dev/sdX"
+      ]
+    },
+    {
+      "id": "network",
+      "kind": "manual",
+      "title": "Turn on the network adapter",
+      "note": "Only needed on WSL2. Replace the name by that of your adapter.",
+      "commands": [
+        "ip link show",
+        "sudo ip link set enx08beac224c03 up"
+      ]
+    },
+    {
+      "id": "boot",
+      "kind": "confirm",
+      "title": "Boot the board",
+      "needs": ["card"],
+      "question": "Does Linux start and show the login prompt on the serial console?",
+      "if_no": "Check that the card is fully inserted and that the terminal runs at 115200 baud. See “Troubleshooting” below."
+    },
+    {
+      "id": "find",
+      "title": "Find the board",
+      "note": "Asks all network interfaces who is there and which device runs the LED server.",
+      "dir": "11_ethernet_hps_led",
+      "target": "find-board",
+      "expect": "LED server answers|is there",
+      "expect_missing": "No other device answered.",
+      "locks": ["board-find"]
+    },
+    {
+      "id": "ssh",
+      "kind": "manual",
+      "title": "Set up SSH",
+      "note": "Copies your public key to the board. The password is “root”.",
+      "commands": [
+        "ls ~/.ssh/id_ed25519.pub || ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519",
+        "ssh-copy-id -i ~/.ssh/id_ed25519.pub \"root@<board address>\""
+      ]
+    },
+    {
+      "id": "set",
+      "title": "Set the LEDs",
+      "dir": "11_ethernet_hps_led",
+      "target": "set-led",
+      "needs": [],
+      "args": {"BOARD": "{board}", "VAL": "{pattern}"},
+      "locks": ["board-leds"],
+      "hints": [
+        {"match": "no response from|timeout|timed out", "text": "The board did not answer. Check its address, the network cable, and that the server runs on the board."}
+      ],
+      "expect": "status=OK",
+      "expect_missing": "The board did not confirm the pattern."
+    },
+    {
+      "id": "get",
+      "title": "Read the LEDs",
+      "dir": "11_ethernet_hps_led",
+      "target": "get-led",
+      "needs": [],
+      "args": {"BOARD": "{board}"},
+      "locks": ["board-leds"],
+      "hints": [
+        {"match": "no response from|timeout|timed out", "text": "The board did not answer. Check its address, the network cable, and that the server runs on the board."}
+      ]
+    },
+    {
+      "id": "animate",
+      "title": "Play the animations",
+      "dir": "11_ethernet_hps_led",
+      "target": "animate",
+      "needs": [],
+      "args": {"BOARD": "{board}"},
+      "locks": ["board-leds"],
+      "hints": [
+        {"match": "no response from|timeout|timed out", "text": "The board did not answer. Check its address, the network cable, and that the server runs on the board."}
+      ],
+      "note": "Runs until you stop it.",
+      "service": true,
+      "ready": "Running animation|Animation|animation"
+    },
+    {
+      "id": "cross",
+      "title": "Compile the server",
+      "dir": "11_ethernet_hps_led",
+      "target": "server-cross",
+      "needs": ["tools"],
+      "sources": ["11_ethernet_hps_led/software/led_server/led_server.c"],
+      "outputs": ["11_ethernet_hps_led/software/led_server/led_server"],
+      "locks": ["11_ethernet_hps_led"]
+    },
+    {
+      "id": "deploy",
+      "title": "Install the server on the board",
+      "dir": "11_ethernet_hps_led",
+      "target": "deploy-server",
+      "needs": ["cross"],
+      "args": {"BOARD": "{board}"},
+      "expect": "^Done: ",
+      "expect_missing": "The server was not started.",
+      "locks": ["11_ethernet_hps_led"],
+      "hints": [
+        {"match": "Permission denied \\(", "text": "The board does not know your SSH key yet. Do the step “Set up SSH” first."},
+        {"match": "REMOTE HOST IDENTIFICATION HAS CHANGED|Host key verification failed", "text": "The board has a new SD card image and so a new key. Remove the old one: ssh-keygen -R <board address>"},
+        {"match": "Connection refused", "text": "The board answers but has no SSH server. The Linux image of Phase 6 has none; use the one of this phase."},
+        {"match": "No route to host|timed out|Could not resolve|Network is unreachable", "text": "The board cannot be reached. Check its address and the network cable."}
+      ]
+    },
+    {
+      "id": "test",
+      "title": "Test the protocol",
+      "note": "Runs on this computer, no board needed.",
+      "dir": "11_ethernet_hps_led",
+      "target": "test",
+      "locks": ["11_ethernet_hps_led-test"]
+    },
+    {
+      "id": "proto",
+      "title": "Regenerate the stubs",
+      "note": "Optional: the generated files are already in the repository.",
+      "dir": "11_ethernet_hps_led",
+      "target": "proto",
+      "expect": "Proto generation complete",
+      "expect_missing": "The generator did not finish.",
+      "locks": ["11_ethernet_hps_led"]
+    },
+    {
+      "id": "cross-pb",
+      "title": "Compile the protobuf server",
+      "dir": "11_ethernet_hps_led",
+      "target": "server-pb-cross",
+      "needs": ["tools"],
+      "sources": ["11_ethernet_hps_led/software/led_server/led_server_pb.c", "11_ethernet_hps_led/software/led_server/led_command.pb.*"],
+      "outputs": ["11_ethernet_hps_led/software/led_server/led_server_pb"],
+      "locks": ["11_ethernet_hps_led"]
+    },
+    {
+      "id": "deploy-pb",
+      "title": "Start the protobuf server on the board",
+      "dir": "11_ethernet_hps_led",
+      "target": "deploy-server-pb",
+      "needs": ["cross-pb"],
+      "args": {"BOARD": "{board}"},
+      "expect": "^Done: ",
+      "expect_missing": "The server was not started.",
+      "locks": ["11_ethernet_hps_led"],
+      "hints": [
+        {"match": "Permission denied \\(", "text": "The board does not know your SSH key yet. Do the step “Set up SSH” first."},
+        {"match": "REMOTE HOST IDENTIFICATION HAS CHANGED|Host key verification failed", "text": "The board has a new SD card image and so a new key. Remove the old one: ssh-keygen -R <board address>"},
+        {"match": "Connection refused", "text": "The board answers but has no SSH server. The Linux image of Phase 6 has none; use the one of this phase."},
+        {"match": "No route to host|timed out|Could not resolve|Network is unreachable", "text": "The board cannot be reached. Check its address and the network cable."}
+      ]
+    },
+    {
+      "id": "set-pb",
+      "title": "Set the LEDs with protobuf",
+      "dir": "11_ethernet_hps_led",
+      "target": "set-led-pb",
+      "needs": [],
+      "args": {"BOARD": "{board}", "VAL": "{pattern}"},
+      "locks": ["board-leds"],
+      "hints": [
+        {"match": "no response from|timeout|timed out", "text": "The board did not answer. Check its address, the network cable, and that the server runs on the board."}
+      ],
+      "expect": "status=OK",
+      "expect_missing": "The board did not confirm the pattern."
+    },
+    {
+      "id": "get-pb",
+      "title": "Read the LEDs with protobuf",
+      "dir": "11_ethernet_hps_led",
+      "target": "get-led-pb",
+      "needs": [],
+      "args": {"BOARD": "{board}"},
+      "locks": ["board-leds"],
+      "hints": [
+        {"match": "no response from|timeout|timed out", "text": "The board did not answer. Check its address, the network cable, and that the server runs on the board."}
+      ]
+    },
+    {
+      "id": "animate-pb",
+      "title": "Play the animations with protobuf",
+      "dir": "11_ethernet_hps_led",
+      "target": "animate-pb",
+      "needs": [],
+      "args": {"BOARD": "{board}"},
+      "locks": ["board-leds"],
+      "hints": [
+        {"match": "no response from|timeout|timed out", "text": "The board did not answer. Check its address, the network cable, and that the server runs on the board."}
+      ],
+      "note": "Runs until you stop it.",
+      "service": true,
+      "ready": "Running animation|Animation|animation"
+    },
+    {
+      "id": "test-pb",
+      "title": "Test the protobuf protocol",
+      "note": "Runs on this computer, no board needed.",
+      "dir": "11_ethernet_hps_led",
+      "target": "test-pb",
+      "locks": ["11_ethernet_hps_led-test"]
+    },
+    {
+      "id": "dashboard",
+      "title": "Start the web dashboard",
+      "note": "Runs until you stop it.",
+      "dir": "11_ethernet_hps_led",
+      "target": "dashboard",
+      "args": {"BOARD": "{board}"},
+      "service": true,
+      "ready": "WebSocket\\s+→|Dashboard\\s+→",
+      "link": {"url": "http://localhost:8080", "label": "Open the dashboard"},
+      "locks": ["dashboard"]
+    },
+    {
+      "id": "test-dashboard",
+      "title": "Test the dashboard",
+      "note": "Runs on this computer, no board needed.",
+      "dir": "11_ethernet_hps_led",
+      "target": "test-dashboard",
+      "locks": ["11_ethernet_hps_led-test"]
+    }
+  ]
+}

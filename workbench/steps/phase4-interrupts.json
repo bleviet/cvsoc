@@ -1,0 +1,149 @@
+{
+  "page": "tutorials/phase4-interrupts",
+  "source": "docs/tutorial_phase4_interrupts.md",
+  "phase": "p4",
+  "checks": ["docker", "quartus23", "quartus", "tools", "openocd", "usb"],
+  "steps": [
+    {
+      "id": "setup",
+      "kind": "setup",
+      "title": "Check your setup"
+    },
+    {
+      "id": "image",
+      "title": "Build the Quartus image for Nios II",
+      "note": "Downloads several GB the first time. Not needed if Quartus 23.1 is installed on this computer; later versions have no Nios II.",
+      "dir": "workbench",
+      "target": "quartus-image",
+      "done_when": "quartus23",
+      "stages": "docker",
+      "locks": ["quartus-image"]
+    },
+    {
+      "id": "tools",
+      "title": "Build the tools image",
+      "note": "A small Docker image with the ARM compiler and GDB. It is needed once for all phases.",
+      "dir": "workbench",
+      "target": "tools-image",
+      "done_when": "tools",
+      "stages": "docker",
+      "locks": ["tools-image"]
+    },
+    {
+      "id": "build06",
+      "title": "Build the Nios II project",
+      "note": "Hardware, BSP and software.",
+      "dir": "06_nios2_interrupts/quartus",
+      "target": "all",
+      "needs": ["image"],
+      "sources": ["06_nios2_interrupts/hdl/*.vhd", "06_nios2_interrupts/qsys/*.tcl", "06_nios2_interrupts/quartus/*.tcl", "06_nios2_interrupts/software/app/*.c"],
+      "outputs": ["06_nios2_interrupts/quartus/de10_nano.sof", "06_nios2_interrupts/software/app/nios2_interrupts.elf"],
+      "reports": "06_nios2_interrupts/quartus/de10_nano",
+      "stages": "quartus-hps",
+      "locks": ["06_nios2_interrupts"],
+      "hints": [
+        {"match": "Negative slacks found", "text": "The design compiled but does not meet its timing. The lines with a negative slack show which clock fails."}
+      ]
+    },
+    {
+      "id": "usb",
+      "title": "Connect the USB-Blaster",
+      "note": "On WSL2 this attaches the board's USB port to Linux. The bus ID is found automatically.",
+      "dir": "06_nios2_interrupts/quartus",
+      "target": "usb-ready",
+      "done_when": "usb",
+      "usb": true,
+      "locks": ["jtag"]
+    },
+    {
+      "id": "program06",
+      "title": "Program the Nios II design",
+      "note": "Loads the bitstream into the FPGA. It is lost when the board loses power.",
+      "dir": "06_nios2_interrupts/quartus",
+      "target": "program-sof",
+      "needs": ["build06", "usb"],
+      "usb": true,
+      "sources": ["06_nios2_interrupts/quartus/de10_nano.sof"],
+      "expect": "Successfully performed operation|Configuration succeeded",
+      "expect_missing": "The programmer finished without confirming the operation.",
+      "locks": ["jtag", "06_nios2_interrupts"]
+    },
+    {
+      "id": "download06",
+      "title": "Load and start the Nios II software",
+      "note": "Loads the program into the processor in the FPGA and starts it.",
+      "dir": "06_nios2_interrupts/quartus",
+      "target": "download-elf",
+      "needs": ["program06"],
+      "usb": true,
+      "sources": ["06_nios2_interrupts/software/app/*.c"],
+      "expect": "Starting processor",
+      "expect_missing": "The program was not started.",
+      "locks": ["jtag", "06_nios2_interrupts"],
+      "hints": [
+        {"match": "no Nios II processors|No Nios II", "text": "The FPGA has no Nios II design. Program the board first."}
+      ]
+    },
+    {
+      "id": "observe06",
+      "kind": "confirm",
+      "title": "Press the buttons",
+      "needs": ["download06"],
+      "question": "Do the LEDs change when you press KEY0 or KEY1?",
+      "if_no": "Program the board and load the software again, then press KEY0 briefly. KEY0 and KEY1 are the two buttons beside the LEDs."
+    },
+    {
+      "id": "build07",
+      "title": "Build the HPS project",
+      "note": "Platform Designer system, two synthesis runs, the FPGA design and the ARM program.",
+      "dir": "07_hps_interrupts/quartus",
+      "target": "all",
+      "needs": ["tools"],
+      "sources": ["07_hps_interrupts/hdl/*.vhd", "07_hps_interrupts/qsys/*.tcl", "07_hps_interrupts/quartus/*.tcl", "07_hps_interrupts/software/app/*.c", "07_hps_interrupts/software/app/*.S", "07_hps_interrupts/software/app/*.ld"],
+      "outputs": ["07_hps_interrupts/quartus/de10_nano.sof", "07_hps_interrupts/software/app/hps_interrupts.bin"],
+      "reports": "07_hps_interrupts/quartus/de10_nano",
+      "stages": "quartus-hps",
+      "locks": ["07_hps_interrupts"],
+      "hints": [
+        {"match": "Negative slacks found", "text": "The design compiled but does not meet its timing. The lines with a negative slack show which clock fails."}
+      ]
+    },
+    {
+      "id": "program07",
+      "title": "Program the HPS design",
+      "note": "Stops the ARM processor, then loads the bitstream into the FPGA. A running Linux ends here.",
+      "dir": "07_hps_interrupts/quartus",
+      "target": "program-sof",
+      "needs": ["build07", "usb"],
+      "usb": true,
+      "sources": ["07_hps_interrupts/quartus/de10_nano.sof"],
+      "expect": "Successfully performed operation|Configuration succeeded",
+      "expect_missing": "The programmer finished without confirming the operation.",
+      "locks": ["jtag", "07_hps_interrupts"]
+    },
+    {
+      "id": "download07",
+      "title": "Load and start the ARM software",
+      "note": "Restarts the ARM processor and loads the program over JTAG.",
+      "dir": "07_hps_interrupts/quartus",
+      "target": "download-elf",
+      "needs": ["program07"],
+      "usb": true,
+      "sources": ["07_hps_interrupts/software/app/*.c", "07_hps_interrupts/software/app/*.S", "07_hps_interrupts/software/app/*.ld"],
+      "expect": "^Done: ",
+      "expect_missing": "The program was not started.",
+      "locks": ["jtag", "07_hps_interrupts"],
+      "hints": [
+        {"match": "HPS bus hangs|HPS did not", "text": "Unplug the power of the board for a few seconds, then program the board and load the software again."}
+      ]
+    },
+    {
+      "id": "observe07",
+      "kind": "confirm",
+      "title": "Press the buttons",
+      "needs": ["download07"],
+      "question": "Do the LEDs change when you press KEY0 or KEY1?",
+      "if_no": "Program the board and load the software again, then press KEY0 briefly. KEY0 and KEY1 are the two buttons beside the LEDs."
+    }
+  ]
+}

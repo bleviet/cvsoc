@@ -9,12 +9,14 @@ on:
       - "docs/**"
       - "*/doc/**"
       - "docs-site/**"
+      - "workbench/steps/**"
       - ".github/workflows/docs.yml"
   pull_request:
     paths:
       - "docs/**"
       - "*/doc/**"
       - "docs-site/**"
+      - "workbench/steps/**"
   workflow_dispatch:
 
 permissions:

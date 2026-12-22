@@ -1,0 +1,74 @@
+{
+  "page": "tutorials/phase6-embedded-linux",
+  "source": "docs/tutorial_phase6_embedded_linux.md",
+  "phase": "p6",
+  "checks": ["quartus", "buildroot"],
+  "steps": [
+    {
+      "id": "setup",
+      "kind": "setup",
+      "title": "Check your setup"
+    },
+    {
+      "id": "rbf",
+      "title": "Prepare the FPGA bitstream",
+      "note": "Converts the bitstream of Phase 3. If Phase 3 was not built yet, it is built first.",
+      "dir": "10_linux_led",
+      "target": "rbf",
+      "sources": ["05_hps_led/quartus/de10_nano.sof"],
+      "outputs": ["10_linux_led/de10_nano.rbf"],
+      "stages": "quartus-hps",
+      "locks": ["10_linux_led", "10_linux_led", "05_hps_led"]
+    },
+    {
+      "id": "linux",
+      "title": "Build the Linux system",
+      "note": "Downloads and compiles the cross compiler, the kernel, U-Boot and the programs. The first time takes 15 to 30 minutes and about 10 GB.",
+      "dir": "10_linux_led",
+      "target": "buildroot",
+      "needs": ["rbf"],
+      "sources": ["10_linux_led/br2-external/configs/*", "10_linux_led/br2-external/board/de10_nano/*", "10_linux_led/software/**/*.c", "10_linux_led/software/*.py"],
+      "outputs": ["10_linux_led/buildroot-2024.11.1/output/images/sdcard.img"],
+      "stages": "buildroot",
+      "locks": ["10_linux_led"]
+    },
+    {
+      "id": "card",
+      "kind": "manual",
+      "title": "Write the SD card",
+      "needs": ["linux"],
+      "note": "This erases the card, so you do it yourself. Find the name of the card with lsblk and check it twice.",
+      "commands": [
+        "lsblk",
+        "make -C 10_linux_led flash SDCARD=/dev/sdX"
+      ]
+    },
+    {
+      "id": "boot",
+      "kind": "confirm",
+      "title": "Boot the board",
+      "needs": ["card"],
+      "question": "Does Linux start and show the login prompt on the serial console?",
+      "if_no": "Check that the card is fully inserted and that the terminal runs at 115200 baud. See “Troubleshooting” below."
+    },
+    {
+      "id": "leds",
+      "kind": "confirm",
+      "title": "Look at the board",
+      "needs": ["boot"],
+      "question": "Do the LEDs follow the devmem commands?",
+      "if_no": "See “devmem 0xFF200000 returns bus error” in “Troubleshooting” below."
+    },
+    {
+      "id": "app",
+      "title": "Compile the LED program",
+      "note": "Uses the cross compiler that Buildroot has built.",
+      "dir": "10_linux_led",
+      "target": "app-cross",
+      "needs": ["linux"],
+      "sources": ["10_linux_led/software/fpga_led/*.c"],
+      "outputs": ["10_linux_led/software/fpga_led/fpga_led"],
+      "locks": ["10_linux_led"]
+    }
+  ]
+}

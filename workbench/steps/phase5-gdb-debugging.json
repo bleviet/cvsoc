@@ -1,0 +1,144 @@
+{
+  "page": "tutorials/phase5-gdb-debugging",
+  "source": "docs/tutorial_phase5_gdb_debugging.md",
+  "phase": "p5",
+  "checks": ["docker", "quartus23", "quartus", "tools", "openocd", "usb"],
+  "steps": [
+    {
+      "id": "setup",
+      "kind": "setup",
+      "title": "Check your setup"
+    },
+    {
+      "id": "image",
+      "title": "Build the Quartus image for Nios II",
+      "note": "Downloads several GB the first time. Not needed if Quartus 23.1 is installed on this computer; later versions have no Nios II.",
+      "dir": "workbench",
+      "target": "quartus-image",
+      "done_when": "quartus23",
+      "stages": "docker",
+      "locks": ["quartus-image"]
+    },
+    {
+      "id": "tools",
+      "title": "Build the tools image",
+      "note": "A small Docker image with the ARM compiler and GDB. It is needed once for all phases.",
+      "dir": "workbench",
+      "target": "tools-image",
+      "done_when": "tools",
+      "stages": "docker",
+      "locks": ["tools-image"]
+    },
+    {
+      "id": "build08",
+      "title": "Build the Nios II project",
+      "note": "Uses the bitstream of project 06 and builds it if it is missing.",
+      "dir": "08_nios2_debug/quartus",
+      "target": "all",
+      "needs": ["image"],
+      "sources": ["08_nios2_debug/software/app/*.c"],
+      "outputs": ["08_nios2_debug/quartus/de10_nano.sof", "08_nios2_debug/software/app/nios2_debug.elf"],
+      "stages": "quartus-hps",
+      "locks": ["08_nios2_debug", "06_nios2_interrupts"]
+    },
+    {
+      "id": "usb",
+      "title": "Connect the USB-Blaster",
+      "note": "On WSL2 this attaches the board's USB port to Linux. The bus ID is found automatically.",
+      "dir": "08_nios2_debug/quartus",
+      "target": "usb-ready",
+      "done_when": "usb",
+      "usb": true,
+      "locks": ["jtag"]
+    },
+    {
+      "id": "program08",
+      "title": "Program the Nios II design",
+      "note": "Loads the bitstream into the FPGA. It is lost when the board loses power.",
+      "dir": "08_nios2_debug/quartus",
+      "target": "program-sof",
+      "needs": ["build08", "usb"],
+      "usb": true,
+      "sources": ["08_nios2_debug/quartus/de10_nano.sof"],
+      "expect": "Successfully performed operation|Configuration succeeded",
+      "expect_missing": "The programmer finished without confirming the operation.",
+      "locks": ["jtag", "08_nios2_debug"]
+    },
+    {
+      "id": "server08",
+      "title": "Start the Nios II GDB server",
+      "note": "Runs until you stop it. Keep it running while you use GDB.",
+      "dir": "08_nios2_debug/quartus",
+      "target": "gdb-server",
+      "needs": ["program08"],
+      "usb": true,
+      "service": true,
+      "ready": "Listening on port",
+      "locks": ["jtag"]
+    },
+    {
+      "id": "gdb08",
+      "title": "Debug the Nios II",
+      "note": "Loads the program, stops at the first breakpoint and waits for your commands.",
+      "dir": "08_nios2_debug/quartus",
+      "target": "gdb",
+      "needs": ["server08"],
+      "terminal": true,
+      "ready": "^\\(gdb\\)|Breakpoint 1, ",
+      "try": ["bt", "print debug_state", "next", "continue", "info registers", "inspect-led-pio", "break process_button"],
+      "locks": ["08_nios2_debug-gdb"]
+    },
+    {
+      "id": "build09",
+      "title": "Build the HPS project",
+      "note": "Uses the bitstream of project 07 and builds it if it is missing.",
+      "dir": "09_hps_debug/quartus",
+      "target": "all",
+      "needs": ["tools"],
+      "sources": ["09_hps_debug/software/app/*.c", "09_hps_debug/software/app/*.S", "09_hps_debug/software/app/*.ld"],
+      "outputs": ["09_hps_debug/quartus/de10_nano.sof", "09_hps_debug/software/app/hps_debug.elf"],
+      "stages": "quartus-hps",
+      "locks": ["09_hps_debug", "07_hps_interrupts"]
+    },
+    {
+      "id": "program09",
+      "title": "Program the HPS design",
+      "note": "Stops the ARM processor, then loads the bitstream into the FPGA. A running Linux ends here.",
+      "dir": "09_hps_debug/quartus",
+      "target": "program-sof",
+      "needs": ["build09", "usb"],
+      "usb": true,
+      "sources": ["09_hps_debug/quartus/de10_nano.sof"],
+      "expect": "Successfully performed operation|Configuration succeeded",
+      "expect_missing": "The programmer finished without confirming the operation.",
+      "locks": ["jtag", "09_hps_debug"]
+    },
+    {
+      "id": "server09",
+      "title": "Start OpenOCD for the ARM processor",
+      "note": "Restarts the processor and waits for GDB, until you stop it.",
+      "dir": "09_hps_debug/quartus",
+      "target": "openocd",
+      "needs": ["program09"],
+      "usb": true,
+      "service": true,
+      "ready": "Listening on port 3333",
+      "locks": ["jtag"],
+      "hints": [
+        {"match": "HPS bus hangs|HPS did not", "text": "Unplug the power of the board for a few seconds, then program the board and load the software again."}
+      ]
+    },
+    {
+      "id": "gdb09",
+      "title": "Debug the ARM processor",
+      "note": "Loads the program, stops at the first breakpoint and waits for your commands.",
+      "dir": "09_hps_debug/quartus",
+      "target": "gdb",
+      "needs": ["server09"],
+      "terminal": true,
+      "ready": "^\\(gdb\\)|Breakpoint 1, ",
+      "try": ["info registers", "bt", "next", "next-pattern", "print/x g_debug", "inspect-gicd", "inspect-gicc"],
+      "locks": ["09_hps_debug-gdb"]
+    }
+  ]
+}

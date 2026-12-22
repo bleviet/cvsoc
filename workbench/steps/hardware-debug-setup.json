@@ -1,0 +1,154 @@
+{
+  "page": "tutorials/hardware-debug-setup",
+  "source": "docs/tutorial_debug_setup.md",
+  "phase": "p3",
+  "checks": ["docker", "quartus", "quartus23", "tools", "openocd", "usb"],
+  "steps": [
+    {
+      "id": "setup",
+      "kind": "setup",
+      "title": "Check your setup"
+    },
+    {
+      "id": "image",
+      "title": "Build the Quartus image",
+      "note": "Downloads several GB the first time. Not needed if Quartus is installed on this computer.",
+      "dir": "workbench",
+      "target": "quartus-image",
+      "done_when": "quartus",
+      "stages": "docker",
+      "locks": ["quartus-image"]
+    },
+    {
+      "id": "tools",
+      "title": "Build the tools image",
+      "note": "A small Docker image with the ARM compiler and GDB. It is needed once for all phases.",
+      "dir": "workbench",
+      "target": "tools-image",
+      "done_when": "tools",
+      "stages": "docker",
+      "locks": ["tools-image"]
+    },
+    {
+      "id": "usb",
+      "title": "Connect the USB-Blaster",
+      "note": "On WSL2 this attaches the board's USB port to Linux. The bus ID is found automatically.",
+      "dir": "05_hps_led/quartus",
+      "target": "usb-ready",
+      "done_when": "usb",
+      "usb": true,
+      "locks": ["jtag"]
+    },
+    {
+      "id": "jtag",
+      "title": "Find the board on the JTAG chain",
+      "dir": "05_hps_led/quartus",
+      "target": "jtag-chain",
+      "needs": ["usb"],
+      "usb": true,
+      "expect": "5CSE",
+      "expect_missing": "The FPGA (5CSEBA6) is not on the JTAG chain.",
+      "locks": ["jtag"]
+    },
+    {
+      "id": "build04",
+      "title": "Build the Nios II project",
+      "note": "The project of Phase 2.",
+      "dir": "04_nios2_led/quartus",
+      "target": "all",
+      "sources": ["04_nios2_led/hdl/*.vhd", "04_nios2_led/qsys/*.tcl", "04_nios2_led/quartus/*.tcl", "04_nios2_led/software/app/*.c"],
+      "outputs": ["04_nios2_led/quartus/de10_nano.sof", "04_nios2_led/software/app/nios2_led.elf"],
+      "reports": "04_nios2_led/quartus/de10_nano",
+      "stages": "quartus-hps",
+      "locks": ["04_nios2_led"],
+      "hints": [
+        {"match": "Negative slacks found", "text": "The design compiled but does not meet its timing. The lines with a negative slack show which clock fails."}
+      ]
+    },
+    {
+      "id": "program04",
+      "title": "Program the Nios II design",
+      "note": "Loads the bitstream into the FPGA. It is lost when the board loses power.",
+      "dir": "04_nios2_led/quartus",
+      "target": "program-sof",
+      "needs": ["build04", "usb"],
+      "usb": true,
+      "sources": ["04_nios2_led/quartus/de10_nano.sof"],
+      "expect": "Successfully performed operation|Configuration succeeded",
+      "expect_missing": "The programmer finished without confirming the operation.",
+      "locks": ["jtag", "04_nios2_led"]
+    },
+    {
+      "id": "download04",
+      "title": "Load and start the Nios II software",
+      "note": "Loads the program into the processor in the FPGA and starts it.",
+      "dir": "04_nios2_led/quartus",
+      "target": "download-elf",
+      "needs": ["program04"],
+      "usb": true,
+      "sources": ["04_nios2_led/software/app/*.c"],
+      "expect": "Starting processor",
+      "expect_missing": "The program was not started.",
+      "locks": ["jtag", "04_nios2_led"],
+      "hints": [
+        {"match": "no Nios II processors|No Nios II", "text": "The FPGA has no Nios II design. Program the board first."}
+      ]
+    },
+    {
+      "id": "terminal04",
+      "title": "Open the Nios II terminal",
+      "dir": "04_nios2_led/quartus",
+      "target": "terminal",
+      "needs": ["download04"],
+      "usb": true,
+      "terminal": true,
+      "ready": "Use the IDE stop button|Using cable",
+      "locks": ["jtag"]
+    },
+    {
+      "id": "build05",
+      "title": "Build the HPS project",
+      "note": "Platform Designer system, two synthesis runs, the FPGA design and the ARM program.",
+      "dir": "05_hps_led/quartus",
+      "target": "all",
+      "needs": ["tools"],
+      "sources": ["05_hps_led/hdl/*.vhd", "05_hps_led/qsys/*.tcl", "05_hps_led/quartus/*.tcl", "05_hps_led/software/app/*.c", "05_hps_led/software/app/*.S", "05_hps_led/software/app/*.ld"],
+      "outputs": ["05_hps_led/quartus/de10_nano.sof", "05_hps_led/software/app/hps_led.bin"],
+      "reports": "05_hps_led/quartus/de10_nano",
+      "stages": "quartus-hps",
+      "locks": ["05_hps_led"],
+      "hints": [
+        {"match": "Negative slacks found", "text": "The design compiled but does not meet its timing. The lines with a negative slack show which clock fails."}
+      ]
+    },
+    {
+      "id": "program05",
+      "title": "Program the HPS design",
+      "note": "Stops the ARM processor, then loads the bitstream into the FPGA. A running Linux ends here.",
+      "dir": "05_hps_led/quartus",
+      "target": "program-sof",
+      "needs": ["build05", "usb"],
+      "usb": true,
+      "sources": ["05_hps_led/quartus/de10_nano.sof"],
+      "expect": "Successfully performed operation|Configuration succeeded",
+      "expect_missing": "The programmer finished without confirming the operation.",
+      "locks": ["jtag", "05_hps_led"]
+    },
+    {
+      "id": "download05",
+      "title": "Load and start the ARM software",
+      "note": "Restarts the ARM processor and loads the program over JTAG.",
+      "dir": "05_hps_led/quartus",
+      "target": "download-elf",
+      "needs": ["program05"],
+      "usb": true,
+      "sources": ["05_hps_led/software/app/*.c", "05_hps_led/software/app/*.S", "05_hps_led/software/app/*.ld"],
+      "expect": "^Done: ",
+      "expect_missing": "The program was not started.",
+      "locks": ["jtag", "05_hps_led"],
+      "hints": [
+        {"match": "HPS bus hangs|HPS did not", "text": "Unplug the power of the board for a few seconds, then program the board and load the software again."}
+      ]
+    }
+  ]
+}

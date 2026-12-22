@@ -1,0 +1,151 @@
+{
+  "page": "tutorials/phase3b-ddr3-memory",
+  "source": "docs/tutorial_phase3b_ddr3_memory.md",
+  "phase": "p3b",
+  "checks": ["docker", "quartus", "tools", "openocd", "usb"],
+  "steps": [
+    {
+      "id": "setup",
+      "kind": "setup",
+      "title": "Check your setup"
+    },
+    {
+      "id": "image",
+      "title": "Build the Quartus image",
+      "note": "Downloads several GB the first time. Not needed if Quartus is installed on this computer.",
+      "dir": "workbench",
+      "target": "quartus-image",
+      "done_when": "quartus",
+      "stages": "docker",
+      "locks": ["quartus-image"]
+    },
+    {
+      "id": "tools",
+      "title": "Build the tools image",
+      "note": "A small Docker image with the ARM compiler and GDB. It is needed once for all phases.",
+      "dir": "workbench",
+      "target": "tools-image",
+      "done_when": "tools",
+      "stages": "docker",
+      "locks": ["tools-image"]
+    },
+    {
+      "id": "build14",
+      "title": "Build tutorial 14",
+      "note": "Platform Designer system, two synthesis runs, the FPGA design and the ARM program.",
+      "dir": "14_ddr3_hps_test/quartus",
+      "target": "all",
+      "needs": ["image", "tools"],
+      "sources": ["14_ddr3_hps_test/hdl/*.vhd", "14_ddr3_hps_test/qsys/*.tcl", "14_ddr3_hps_test/quartus/*.tcl", "14_ddr3_hps_test/software/app/*.c", "14_ddr3_hps_test/software/app/*.S", "14_ddr3_hps_test/software/app/*.ld"],
+      "outputs": ["14_ddr3_hps_test/quartus/de10_nano.sof", "14_ddr3_hps_test/software/app/ddr3_hps_test.elf"],
+      "reports": "14_ddr3_hps_test/quartus/de10_nano",
+      "stages": "quartus-hps",
+      "locks": ["14_ddr3_hps_test"],
+      "hints": [
+        {"match": "Negative slacks found", "text": "The design compiled but does not meet its timing. The lines with a negative slack show which clock fails."}
+      ]
+    },
+    {
+      "id": "usb",
+      "title": "Connect the USB-Blaster",
+      "note": "On WSL2 this attaches the board's USB port to Linux. The bus ID is found automatically.",
+      "dir": "14_ddr3_hps_test/quartus",
+      "target": "usb-ready",
+      "done_when": "usb",
+      "usb": true,
+      "locks": ["jtag"]
+    },
+    {
+      "id": "program14",
+      "title": "Program the board",
+      "note": "Stops the ARM processor, then loads the bitstream into the FPGA. A running Linux ends here.",
+      "dir": "14_ddr3_hps_test/quartus",
+      "target": "program-sof",
+      "needs": ["build14", "usb"],
+      "usb": true,
+      "sources": ["14_ddr3_hps_test/quartus/de10_nano.sof"],
+      "expect": "Successfully performed operation|Configuration succeeded",
+      "expect_missing": "The programmer finished without confirming the operation.",
+      "locks": ["jtag", "14_ddr3_hps_test"]
+    },
+    {
+      "id": "download14",
+      "title": "Start the memory test",
+      "note": "Restarts the board into U-Boot, which starts DDR3, then loads the test. Needs an SD card with U-Boot.",
+      "dir": "14_ddr3_hps_test/quartus",
+      "target": "download-elf",
+      "needs": ["program14"],
+      "usb": true,
+      "sources": ["14_ddr3_hps_test/software/app/*.c", "14_ddr3_hps_test/software/app/*.S", "14_ddr3_hps_test/software/app/*.ld"],
+      "expect": "^Done: ",
+      "expect_missing": "The program was not started.",
+      "locks": ["jtag", "14_ddr3_hps_test"],
+      "hints": [
+        {"match": "HPS bus hangs|HPS did not", "text": "Unplug the power of the board for a few seconds, then program the board and load the software again."},
+        {"match": "U-Boot", "text": "This program runs from DDR3, which U-Boot has to start. Put an SD card with U-Boot into the slot, for example the one of Phase 6."}
+      ]
+    },
+    {
+      "id": "observe14",
+      "kind": "confirm",
+      "title": "Look at the board",
+      "needs": ["download14"],
+      "question": "After a few minutes: do all eight LEDs stay on?",
+      "if_no": "If all LEDs blink together, the memory test found an error. If they show a running pattern, the test is not finished yet."
+    },
+    {
+      "id": "build15",
+      "title": "Build tutorial 15",
+      "note": "Platform Designer system, two synthesis runs, the FPGA design and the ARM program.",
+      "dir": "15_ddr3_fpga_hps/quartus",
+      "target": "all",
+      "needs": ["image", "tools"],
+      "sources": ["15_ddr3_fpga_hps/hdl/*.vhd", "15_ddr3_fpga_hps/qsys/*.tcl", "15_ddr3_fpga_hps/quartus/*.tcl", "15_ddr3_fpga_hps/software/app/*.c", "15_ddr3_fpga_hps/software/app/*.S", "15_ddr3_fpga_hps/software/app/*.ld"],
+      "outputs": ["15_ddr3_fpga_hps/quartus/de10_nano.sof", "15_ddr3_fpga_hps/software/app/ddr3_fpga_hps.elf"],
+      "reports": "15_ddr3_fpga_hps/quartus/de10_nano",
+      "stages": "quartus-hps",
+      "locks": ["15_ddr3_fpga_hps"],
+      "hints": [
+        {"match": "Negative slacks found", "text": "The design compiled but does not meet its timing. The lines with a negative slack show which clock fails."}
+      ]
+    },
+    {
+      "id": "program15",
+      "title": "Program the board",
+      "note": "Stops the ARM processor, then loads the bitstream into the FPGA. A running Linux ends here.",
+      "dir": "15_ddr3_fpga_hps/quartus",
+      "target": "program-sof",
+      "needs": ["build15", "usb"],
+      "usb": true,
+      "sources": ["15_ddr3_fpga_hps/quartus/de10_nano.sof"],
+      "expect": "Successfully performed operation|Configuration succeeded",
+      "expect_missing": "The programmer finished without confirming the operation.",
+      "locks": ["jtag", "15_ddr3_fpga_hps"]
+    },
+    {
+      "id": "download15",
+      "title": "Start the shared memory test",
+      "note": "Restarts the board into U-Boot, which starts DDR3, then loads the test. Needs an SD card with U-Boot.",
+      "dir": "15_ddr3_fpga_hps/quartus",
+      "target": "download-elf",
+      "needs": ["program15"],
+      "usb": true,
+      "sources": ["15_ddr3_fpga_hps/software/app/*.c", "15_ddr3_fpga_hps/software/app/*.S", "15_ddr3_fpga_hps/software/app/*.ld"],
+      "expect": "^Done: ",
+      "expect_missing": "The program was not started.",
+      "locks": ["jtag", "15_ddr3_fpga_hps"],
+      "hints": [
+        {"match": "HPS bus hangs|HPS did not", "text": "Unplug the power of the board for a few seconds, then program the board and load the software again."},
+        {"match": "U-Boot", "text": "This program runs from DDR3, which U-Boot has to start. Put an SD card with U-Boot into the slot, for example the one of Phase 6."}
+      ]
+    },
+    {
+      "id": "observe15",
+      "kind": "confirm",
+      "title": "Look at the board",
+      "needs": ["download15"],
+      "question": "Do all eight LEDs stay on?",
+      "if_no": "The number of blinking LEDs tells which part failed; see “Troubleshooting” below."
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+# Tests of the local workbench (workbench/): the runner, and that every step
+# runs a real make target. No Quartus and no board needed.
+name: workbench
+
+on:
+  push:
+    branches: [master]
+    paths: &paths
+      - "workbench/**"
+      - "docs/**"
+      - "*/doc/**"
+      - "docs-site/**"
+      - "common/make/**"
+      - "**/Makefile"
+      - ".github/workflows/workbench.yml"
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: docs-site/package-lock.json
+      - run: make -C workbench test
+      - run: make -C workbench site

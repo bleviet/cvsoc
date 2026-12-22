@@ -1,0 +1,3 @@
+# the docs site built with Run buttons, and the user's progress and logs
+.site/
+.state/

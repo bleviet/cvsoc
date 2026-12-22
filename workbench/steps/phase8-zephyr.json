@@ -1,0 +1,131 @@
+{
+  "page": "tutorials/phase8-zephyr",
+  "source": "docs/tutorial_phase8_zephyr.md",
+  "phase": "p8",
+  "checks": ["zephyr", "quartus", "tools", "openocd", "usb"],
+  "steps": [
+    {
+      "id": "setup",
+      "kind": "setup",
+      "title": "Check your setup"
+    },
+    {
+      "id": "tools",
+      "title": "Build the tools image",
+      "note": "A small Docker image with the ARM compiler and GDB. It is needed once for all phases.",
+      "dir": "workbench",
+      "target": "tools-image",
+      "done_when": "tools",
+      "stages": "docker",
+      "locks": ["tools-image"]
+    },
+    {
+      "id": "init",
+      "title": "Download Zephyr",
+      "note": "Only once; about 9 GB.",
+      "dir": "12_zephyr_led",
+      "target": "init",
+      "outputs": ["12_zephyr_led/.west/config"],
+      "stages": "west",
+      "locks": ["12_zephyr_led"]
+    },
+    {
+      "id": "deps",
+      "title": "Install the Python packages",
+      "note": "Into 12_zephyr_led/.venv, not into your system.",
+      "dir": "12_zephyr_led",
+      "target": "deps",
+      "needs": ["init"],
+      "outputs": ["12_zephyr_led/.venv/bin/west"],
+      "locks": ["12_zephyr_led"]
+    },
+    {
+      "id": "build",
+      "title": "Build the application",
+      "dir": "12_zephyr_led",
+      "target": "build",
+      "needs": ["deps"],
+      "sources": ["12_zephyr_led/app/src/*", "12_zephyr_led/app/boards/*", "12_zephyr_led/app/prj.conf", "12_zephyr_led/app/CMakeLists.txt"],
+      "outputs": ["12_zephyr_led/build/zephyr/zephyr.elf"],
+      "stages": "west",
+      "locks": ["12_zephyr_led"]
+    },
+    {
+      "id": "build07",
+      "title": "Build the FPGA design",
+      "note": "Platform Designer system, two synthesis runs, the FPGA design and the ARM program.",
+      "dir": "07_hps_interrupts/quartus",
+      "target": "all",
+      "needs": ["tools"],
+      "sources": ["07_hps_interrupts/hdl/*.vhd", "07_hps_interrupts/qsys/*.tcl", "07_hps_interrupts/quartus/*.tcl", "07_hps_interrupts/software/app/*.c", "07_hps_interrupts/software/app/*.S", "07_hps_interrupts/software/app/*.ld"],
+      "outputs": ["07_hps_interrupts/quartus/de10_nano.sof", "07_hps_interrupts/software/app/hps_interrupts.bin"],
+      "reports": "07_hps_interrupts/quartus/de10_nano",
+      "stages": "quartus-hps",
+      "locks": ["07_hps_interrupts"],
+      "hints": [
+        {"match": "Negative slacks found", "text": "The design compiled but does not meet its timing. The lines with a negative slack show which clock fails."}
+      ]
+    },
+    {
+      "id": "usb",
+      "title": "Connect the USB-Blaster",
+      "note": "On WSL2 this attaches the board's USB port to Linux. The bus ID is found automatically.",
+      "dir": "07_hps_interrupts/quartus",
+      "target": "usb-ready",
+      "done_when": "usb",
+      "usb": true,
+      "locks": ["jtag"]
+    },
+    {
+      "id": "program",
+      "title": "Program the FPGA",
+      "note": "The design of Phase 4 has the LEDs and the buttons that Zephyr uses.",
+      "dir": "07_hps_interrupts/quartus",
+      "target": "program-sof",
+      "needs": ["build07", "usb"],
+      "usb": true,
+      "sources": ["07_hps_interrupts/quartus/de10_nano.sof"],
+      "expect": "Successfully performed operation|Configuration succeeded",
+      "expect_missing": "The programmer finished without confirming the operation.",
+      "locks": ["jtag", "07_hps_interrupts"]
+    },
+    {
+      "id": "flash",
+      "title": "Load and start Zephyr",
+      "note": "Restarts the ARM processor and loads Zephyr into the DDR3. The SD card with U-Boot (Phase 6) must be in the board; nothing is written to it.",
+      "dir": "12_zephyr_led",
+      "target": "flash",
+      "needs": ["build", "program"],
+      "usb": true,
+      "sources": ["12_zephyr_led/build/zephyr/zephyr.elf"],
+      "locks": ["jtag", "12_zephyr_led"],
+      "hints": [
+        {"match": "HPS bus hangs|HPS did not", "text": "Unplug the power of the board for a few seconds, then program the board and load the software again."}
+      ]
+    },
+    {
+      "id": "debug",
+      "title": "Debug Zephyr with GDB",
+      "note": "Optional. Loads Zephyr again and stops at main(). Stop the debugger before you load anything else.",
+      "dir": "12_zephyr_led",
+      "target": "debug",
+      "needs": ["build", "program"],
+      "usb": true,
+      "terminal": true,
+      "ready": "Breakpoint 1, main",
+      "try": ["hbreak led_write", "continue", "bt 2", "delete", "detach"],
+      "locks": ["jtag", "12_zephyr_led"],
+      "hints": [
+        {"match": "HPS bus hangs|HPS did not", "text": "Unplug the power of the board for a few seconds, then program the board and load the software again."}
+      ]
+    },
+    {
+      "id": "observe",
+      "kind": "confirm",
+      "title": "Look at the board",
+      "needs": ["flash"],
+      "question": "Does a light run along the LEDs, and does KEY0 change the pattern?",
+      "if_no": "Program the FPGA, then load Zephyr again. See “LEDs don't animate” below."
+    }
+  ]
+}

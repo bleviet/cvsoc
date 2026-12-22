@@ -36,6 +36,14 @@ Settings → Pages → Source: **GitHub Actions**.
    Order in the list is order in the sidebar.
 3. `npm run build`.
 
+## Workbench steps
+
+`<!-- run: build -->` on its own line in a page marks a step of the local
+[workbench](../workbench/README.md). The public site drops these comments. With
+`WORKBENCH=1` the build writes to `../workbench/.site` and puts a card with a Run
+button there (`src/scripts/workbench.ts`, `src/styles/workbench.css`). Both
+builds stop when a marker and `workbench/steps/*.json` do not match.
+
 ## Code highlighting
 
 Shiki colours the code blocks. For languages it does not ship, the site has

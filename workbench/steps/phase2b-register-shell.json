@@ -1,0 +1,86 @@
+{
+  "page": "tutorials/phase2b-register-shell",
+  "source": "04b_niosv_led/doc/REGISTER_SHELL_TUTORIAL.md",
+  "phase": "p2",
+  "checks": ["quartus25", "riscv", "usb"],
+  "steps": [
+    {
+      "id": "setup",
+      "kind": "setup",
+      "title": "Check your setup"
+    },
+    {
+      "id": "hardware",
+      "title": "Build the hardware",
+      "note": "Generates the Nios V system and compiles the FPGA design.",
+      "dir": "04b_niosv_led/quartus",
+      "target": "compile",
+      "sources": ["04b_niosv_led/hdl/*.vhd", "04b_niosv_led/qsys/*.tcl", "04b_niosv_led/quartus/*.tcl"],
+      "outputs": ["04b_niosv_led/quartus/de10_nano.sof"],
+      "reports": "04b_niosv_led/quartus/de10_nano",
+      "stages": "quartus-hps",
+      "locks": ["04b_niosv_led"],
+      "hints": [
+        {"match": "Negative slacks found", "text": "The design compiled but does not meet its timing. The lines with a negative slack show which clock fails."}
+      ]
+    },
+    {
+      "id": "software",
+      "title": "Build the software",
+      "note": "Creates the BSP and compiles the shell. Needs the RISC-V compiler of RiscFree.",
+      "dir": "04b_niosv_led/quartus",
+      "target": "app",
+      "needs": ["hardware"],
+      "sources": ["04b_niosv_led/software/app/*.cpp", "04b_niosv_led/software/app/*.hpp", "common/software/niosv_shell/**/*"],
+      "outputs": ["04b_niosv_led/software/app/build/niosv_led.elf"],
+      "locks": ["04b_niosv_led"]
+    },
+    {
+      "id": "usb",
+      "title": "Connect the USB-Blaster",
+      "note": "On WSL2 this attaches the board's USB port to Linux. The bus ID is found automatically.",
+      "dir": "04b_niosv_led/quartus",
+      "target": "usb-ready",
+      "done_when": "usb",
+      "usb": true,
+      "locks": ["jtag"]
+    },
+    {
+      "id": "program",
+      "title": "Program the board",
+      "note": "Loads the bitstream into the FPGA. It is lost when the board loses power.",
+      "dir": "04b_niosv_led/quartus",
+      "target": "program-sof",
+      "needs": ["hardware", "usb"],
+      "usb": true,
+      "sources": ["04b_niosv_led/quartus/de10_nano.sof"],
+      "expect": "Successfully performed operation|Configuration succeeded",
+      "expect_missing": "The programmer finished without confirming the operation.",
+      "locks": ["jtag", "04b_niosv_led"]
+    },
+    {
+      "id": "download",
+      "title": "Load and start the software",
+      "note": "Loads the shell into the Nios V processor and starts it.",
+      "dir": "04b_niosv_led/quartus",
+      "target": "download-elf",
+      "needs": ["software", "program"],
+      "usb": true,
+      "sources": ["04b_niosv_led/software/app/build/niosv_led.elf"],
+      "locks": ["jtag", "04b_niosv_led"]
+    },
+    {
+      "id": "terminal",
+      "title": "Open the register shell",
+      "note": "Type a command, or click one of the examples.",
+      "dir": "04b_niosv_led/quartus",
+      "target": "terminal",
+      "needs": ["download"],
+      "usb": true,
+      "terminal": true,
+      "ready": "juart-terminal: |led>|Use the IDE stop button|Ctrl",
+      "try": ["help led", "led.cycle off", "led.control = 0xaa", "led.status", "led.on 0", "led.toggle 7", "led.cycle on"],
+      "locks": ["jtag"]
+    }
+  ]
+}

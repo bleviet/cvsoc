@@ -1,0 +1,443 @@
+/* Step cards of the local workbench (WORKBENCH=1 only). Colours come from the
+   Starlight tokens, so both themes follow. */
+
+:root {
+  --wb-ok: #35c98a;
+  --wb-warn: #f0b13c;
+  --wb-bad: #ff6b6b;
+  --wb-run: var(--sl-color-accent);
+}
+:root[data-theme="light"] {
+  --wb-ok: #0b7a4b;
+  --wb-warn: #8a5a00;
+  --wb-bad: #c0262d;
+}
+
+.wb-step {
+  --s: var(--sl-color-gray-4);
+  margin: 1.25rem 0;
+  border: 1px solid var(--cv-line);
+  border-inline-start: 4px solid var(--s);
+  border-radius: 0.7rem;
+  background: var(--cv-card);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--sl-color-gray-2);
+  scroll-margin-top: 5.5rem;
+}
+.wb-step:empty {
+  display: none;
+}
+[data-status="running"] { --s: var(--wb-run); }
+[data-status="ready"],
+[data-status="passed"] { --s: var(--wb-ok); }
+[data-status="stale"],
+[data-status="stopped"] { --s: var(--wb-warn); }
+[data-status="failed"] { --s: var(--wb-bad); }
+
+.wb-head {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.75rem 1rem;
+}
+.wb-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border: 2px solid var(--s);
+  border-radius: 50%;
+  font-weight: 700;
+  font-size: 0.85rem;
+  color: var(--s);
+}
+[data-status="running"] .wb-head .wb-mark {
+  border-color: color-mix(in srgb, var(--s) 25%, transparent);
+  border-top-color: var(--s);
+  animation: wb-spin 1s linear infinite;
+}
+@keyframes wb-spin {
+  to { transform: rotate(1turn); }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-status="running"] .wb-head .wb-mark { animation: none; }
+}
+.wb-names {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.wb-count {
+  font-size: 0.74rem;
+  color: var(--sl-color-gray-3);
+}
+.wb-title {
+  font: 600 1rem/1.35 var(--bn-font-display);
+  color: var(--sl-color-white);
+}
+.wb-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.6rem;
+}
+.wb-status {
+  font-weight: 600;
+  color: var(--s);
+}
+[data-status="idle"] .wb-status {
+  color: var(--sl-color-gray-3);
+}
+.wb-time {
+  color: var(--sl-color-gray-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-buttons {
+  flex: none;
+  display: flex;
+  gap: 0.4rem;
+}
+.wb-run,
+.wb-second {
+  min-width: 4.5rem;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid transparent;
+  border-radius: 0.55rem;
+  background: var(--sl-color-white);
+  color: var(--sl-color-black);
+  font: 600 0.88rem var(--sl-font);
+  cursor: pointer;
+}
+.wb-second,
+.wb-run.wb-quiet {
+  background: transparent;
+  border-color: var(--sl-color-gray-4);
+  color: var(--sl-color-white);
+}
+.wb-run:hover:not(:disabled) {
+  background: var(--bn-brand-2);
+  border-color: var(--bn-brand-2);
+  color: #fff;
+}
+.wb-second:hover:not(:disabled) {
+  border-color: var(--sl-color-white);
+}
+.wb-run:disabled,
+.wb-second:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.wb-step :is(button, summary, a, pre):focus-visible,
+.wb-bar a:focus-visible {
+  outline: 2px solid var(--sl-color-accent);
+  outline-offset: 2px;
+}
+
+.wb-text a { color: var(--sl-color-accent); }
+.wb-text {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0 1rem 0.8rem 3.4rem;
+}
+.wb-text:empty {
+  display: none;
+}
+.wb-text p {
+  margin: 0;
+}
+.wb-question {
+  font-size: 1rem;
+  color: var(--sl-color-white);
+}
+.wb-blocked {
+  font-weight: 600;
+}
+.wb-hint {
+  padding: 0.55rem 0.8rem;
+  border-radius: 0.5rem;
+  background: var(--sl-color-accent-low);
+  color: var(--sl-color-white);
+}
+.wb-step code {
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+  color: var(--sl-color-gray-1);
+}
+.wb-command {
+  font-size: 0.82rem;
+  color: var(--sl-color-gray-3);
+}
+.wb-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sl-color-accent);
+  font: 600 0.82rem var(--sl-font);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.wb-step pre {
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 0.78rem/1.55 var(--sl-font-mono, ui-monospace, monospace);
+}
+.wb-errors {
+  max-height: 12rem;
+  padding: 0.55rem 0.8rem;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--wb-bad) 10%, transparent);
+  color: var(--sl-color-white);
+}
+.wb-log {
+  border-top: 1px solid var(--cv-line);
+}
+.wb-log summary {
+  padding: 0.45rem 1rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wb-log pre {
+  height: 18rem;
+  padding: 0.6rem 1rem;
+  border-top: 1px solid var(--cv-line);
+  background: var(--sl-color-black);
+  color: var(--sl-color-gray-1);
+}
+
+/* Typed values, and the input line of a terminal */
+.wb-inputs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+  padding: 0 1rem 0.7rem 3.4rem;
+}
+.wb-inputs label {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+  font-weight: 600;
+}
+.wb-inputs[hidden],
+.wb-terminal[hidden] {
+  display: none;
+}
+.wb-step input {
+  min-width: 0;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid var(--sl-color-gray-4);
+  border-radius: 0.5rem;
+  background: var(--sl-color-black);
+  color: var(--sl-color-white);
+  font: 0.85rem/1.4 var(--sl-font-mono, ui-monospace, monospace);
+}
+.wb-inputs input {
+  width: min(22rem, 70vw);
+}
+.wb-step input:focus-visible {
+  outline: 2px solid var(--sl-color-accent);
+  outline-offset: 1px;
+}
+.wb-step input:disabled {
+  opacity: 0.55;
+}
+.wb-terminal {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.6rem 1rem;
+  border-top: 1px solid var(--cv-line);
+}
+.wb-terminal form {
+  display: flex;
+  gap: 0.4rem;
+}
+.wb-terminal input {
+  flex: 1;
+}
+.wb-try {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.wb-try:empty {
+  display: none;
+}
+.wb-chip {
+  padding: 0.2rem 0.65rem;
+  border: 1px solid var(--sl-color-gray-4);
+  border-radius: 1rem;
+  background: transparent;
+  color: var(--sl-color-white);
+  font: 0.78rem/1.5 var(--sl-font-mono, ui-monospace, monospace);
+  cursor: pointer;
+}
+.wb-chip:hover {
+  border-color: var(--sl-color-white);
+}
+
+.wb-file {
+  display: inline-block;
+  padding: 0.4rem 1rem;
+  font-size: 0.82rem;
+  color: var(--sl-color-accent);
+}
+
+.wb-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.6rem;
+  margin: 0;
+}
+.wb-figures dt {
+  font-size: 0.76rem;
+  color: var(--sl-color-gray-3);
+}
+.wb-figures dd {
+  margin: 0;
+  font-weight: 600;
+  color: var(--sl-color-white);
+  font-variant-numeric: tabular-nums;
+}
+.wb-figures .wb-bad dd {
+  color: var(--wb-bad);
+}
+
+.wb-checks {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wb-checks li {
+  --s: var(--wb-ok);
+  display: grid;
+  grid-template-columns: 1.3rem 6.5rem minmax(0, 1fr);
+  gap: 0 0.6rem;
+  align-items: baseline;
+}
+.wb-checks li[data-state="todo"] { --s: var(--wb-warn); }
+.wb-checks li[data-state="problem"] { --s: var(--wb-bad); }
+.wb-checks .wb-mark {
+  width: 1.2rem;
+  height: 1.2rem;
+  border-width: 1.5px;
+  font-size: 0.7rem;
+}
+.wb-checks strong {
+  color: var(--sl-color-white);
+}
+.wb-checks p {
+  grid-column: 3;
+}
+
+/* Progress bar at the bottom of a tutorial */
+.wb-bar {
+  position: sticky;
+  bottom: 0.75rem;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  width: min(calc(100% - 2rem), 50rem);
+  margin: 1rem auto;
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--cv-line);
+  border-radius: 0.9rem;
+  background: var(--cv-card);
+  box-shadow: var(--cv-shadow);
+  font-size: 0.85rem;
+  color: var(--sl-color-gray-2);
+}
+.wb-dots {
+  display: flex;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wb-dots a {
+  --s: var(--sl-color-gray-3);
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1.5px solid var(--s);
+  border-radius: 50%;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--s);
+  text-decoration: none;
+}
+/* Long tutorials: plain dots, so that the text beside them keeps its place. */
+.wb-small a {
+  position: relative;
+  width: 0.7rem;
+  height: 0.7rem;
+  font-size: 0;
+}
+.wb-small a::after { content: ""; position: absolute; inset: -0.5rem -0.2rem; }
+.wb-small a:not([data-status="idle"]) { background: var(--s); }
+.wb-dots a[data-status="running"] { --s: var(--wb-run); }
+.wb-dots a:is([data-status="ready"], [data-status="passed"]) { --s: var(--wb-ok); }
+.wb-dots a:is([data-status="stale"], [data-status="stopped"]) { --s: var(--wb-warn); }
+.wb-dots a[data-status="failed"] { --s: var(--wb-bad); }
+.wb-bar-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--sl-color-white);
+}
+.wb-bar-count {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.wb-bar-go {
+  color: var(--sl-color-accent);
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.wb-message {
+  position: fixed;
+  top: 4.5rem;
+  left: 50%;
+  z-index: 20;
+  transform: translateX(-50%);
+  max-width: min(90vw, 40rem);
+  padding: 0.6rem 1rem;
+  border: 1px solid var(--wb-bad);
+  border-radius: 0.7rem;
+  background: var(--sl-color-black);
+  color: var(--sl-color-white);
+  box-shadow: var(--cv-shadow);
+  font-size: 0.9rem;
+}
+
+/* Progress per phase on the landing page */
+.wb-path {
+  margin-inline-start: auto;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--sl-color-gray-3);
+}
+.wb-path[data-done] {
+  color: var(--wb-ok);
+  font-weight: 700;
+}
+
+@media (max-width: 40rem) {
+  .wb-head { flex-wrap: wrap; }
+  .wb-buttons { width: 100%; }
+  .wb-buttons button { flex: 1; }
+  .wb-text,
+  .wb-inputs { padding-inline-start: 1rem; }
+  .wb-dots { display: none; }
+}

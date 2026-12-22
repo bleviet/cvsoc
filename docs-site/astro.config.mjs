@@ -14,7 +14,9 @@ const extraLangs = ["dts", "gdb", "kconfig", "armasm", "ld", "u-boot"].map(gramm
 // GitHub Pages serves the site at https://bleviet.github.io/cvsoc/.
 // Override both for another host, e.g. DOCS_SITE=https://docs.example.com DOCS_BASE=/
 const site = process.env.DOCS_SITE ?? "https://bleviet.github.io";
-const base = process.env.DOCS_BASE ?? "/cvsoc";
+// WORKBENCH=1 builds the local site with Run buttons (../workbench).
+const workbench = process.env.WORKBENCH === "1";
+const base = process.env.DOCS_BASE ?? (workbench ? "/" : "/cvsoc");
 
 const sidebarFor = (section) =>
   section.groups.map((group) => {
@@ -34,6 +36,7 @@ const sidebarFor = (section) =>
 export default defineConfig({
   site,
   base,
+  outDir: workbench ? "../workbench/.site" : "./dist",
   // No telemetry, no requests to other sites at run time: fonts, search and
   // the diagram renderer are all served from the site itself.
   telemetry: false,
@@ -44,13 +47,13 @@ export default defineConfig({
         "Cyclone V SoC on the DE10-Nano, step by step: VHDL, Nios II and Nios V, ARM HPS bare metal, Linux, Zephyr, secure boot, OTA and OPC UA.",
       logo: { src: "./src/logo.svg", alt: "cvsoc" },
       favicon: "/favicon.svg",
-      customCss: ["./src/styles/bahonavi.css", "./src/styles/cvsoc.css"],
+      customCss: ["./src/styles/bahonavi.css", "./src/styles/cvsoc.css", ...(workbench ? ["./src/styles/workbench.css"] : [])],
       social: [{ icon: "github", label: "GitHub", href: "https://github.com/bleviet/cvsoc" }],
       components: {
         // Light by default; the theme picker still offers Dark and Auto.
         ThemeProvider: "./src/components/ThemeProvider.astro",
         // Adds the Mermaid renderer (loaded only on pages with a diagram).
-        Head: "./src/components/Head.astro",
+        Head: workbench ? "./src/components/HeadWorkbench.astro" : "./src/components/Head.astro",
         // Shows where a page sits in the learning path, above its title.
         PageTitle: "./src/components/PageTitle.astro",
       },

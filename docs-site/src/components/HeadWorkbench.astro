@@ -1,0 +1,12 @@
+---
+// Head of the local workbench site (WORKBENCH=1): the normal head plus the
+// step cards. The public site never loads this. See ../../../workbench.
+import Head from "./Head.astro";
+---
+
+<Head><slot /></Head>
+
+<script>
+  import { startWorkbench } from "../scripts/workbench";
+  startWorkbench();
+</script>

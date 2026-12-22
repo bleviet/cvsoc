@@ -1,0 +1,148 @@
+{
+  "page": "tutorials/phase10-field-update",
+  "source": "16_field_update/doc/README.md",
+  "phase": "p10",
+  "checks": ["quartus", "tools", "buildroot"],
+  "steps": [
+    {
+      "id": "setup",
+      "kind": "setup",
+      "title": "Check your setup"
+    },
+    {
+      "id": "tools",
+      "title": "Build the tools image",
+      "note": "A small Docker image with the ARM compiler and GDB. It is needed once for all phases.",
+      "dir": "workbench",
+      "target": "tools-image",
+      "done_when": "tools",
+      "stages": "docker",
+      "locks": ["tools-image"]
+    },
+    {
+      "id": "test",
+      "title": "Test the updates on this computer",
+      "note": "Runs the real update service with simulated hardware, no board needed.",
+      "dir": "16_field_update",
+      "target": "test",
+      "locks": ["16_field_update-test"]
+    },
+    {
+      "id": "rbf",
+      "title": "Prepare the FPGA bitstream",
+      "note": "Converts the bitstream of Phase 3. If Phase 3 was not built yet, it is built first.",
+      "dir": "16_field_update",
+      "target": "rbf",
+      "sources": ["10_linux_led/de10_nano.rbf"],
+      "outputs": ["16_field_update/de10_nano.rbf"],
+      "stages": "quartus-hps",
+      "locks": ["16_field_update", "10_linux_led", "05_hps_led"]
+    },
+    {
+      "id": "linux",
+      "title": "Build the Linux system",
+      "note": "Downloads and compiles the cross compiler, the kernel, U-Boot and the programs. The first time takes 15 to 30 minutes and about 10 GB.",
+      "dir": "16_field_update",
+      "target": "buildroot",
+      "needs": ["rbf"],
+      "sources": ["16_field_update/br2-external/configs/*", "16_field_update/br2-external/board/de10_nano/*", "16_field_update/software/led_server/*.c", "16_field_update/daemon/ota_daemon.py"],
+      "outputs": ["16_field_update/buildroot-2024.11.1/output/images/sdcard.img"],
+      "stages": "buildroot",
+      "locks": ["16_field_update"]
+    },
+    {
+      "id": "card",
+      "kind": "manual",
+      "title": "Write the SD card",
+      "needs": ["linux"],
+      "note": "This erases the card, so you do it yourself. Find the name of the card with lsblk and check it twice.",
+      "commands": [
+        "lsblk",
+        "make -C 16_field_update flash SDCARD=/dev/sdX"
+      ]
+    },
+    {
+      "id": "boot",
+      "kind": "confirm",
+      "title": "Boot the board",
+      "needs": ["card"],
+      "question": "Do the lower four LEDs light up after the board has booted?",
+      "if_no": "Boot takes about 20 seconds. Check that the card is fully inserted."
+    },
+    {
+      "id": "bundles",
+      "title": "Build the update bundles",
+      "dir": "16_field_update",
+      "target": "bundles",
+      "needs": ["tools", "rbf"],
+      "sources": ["16_field_update/software/led_server/*.c", "16_field_update/client/pack_bundle.py"],
+      "outputs": ["16_field_update/build/fw_v2.0.0.tar.gz", "16_field_update/build/fw_crash_app.tar.gz"],
+      "locks": ["16_field_update"]
+    },
+    {
+      "id": "status",
+      "title": "Ask the board for its versions",
+      "note": "Shows the active and the standby slot.",
+      "dir": "16_field_update",
+      "target": "status",
+      "needs": [],
+      "args": {"HOST": "{board}"},
+      "locks": ["16_field_update"],
+      "hints": [
+        {"match": "Connection refused|timed out|No route to host|unreachable|Name or service", "text": "The board did not answer on port 8080. Check its address, and that it runs the SD card of this phase."}
+      ]
+    },
+    {
+      "id": "push",
+      "title": "Update the board to version 2",
+      "note": "The LEDs change to 0xA5.",
+      "dir": "16_field_update",
+      "target": "push-v2",
+      "needs": ["bundles"],
+      "args": {"HOST": "{board}"},
+      "locks": ["16_field_update"],
+      "hints": [
+        {"match": "Connection refused|timed out|No route to host|unreachable|Name or service", "text": "The board did not answer on port 8080. Check its address, and that it runs the SD card of this phase."}
+      ]
+    },
+    {
+      "id": "fault-a",
+      "title": "Send a damaged bundle",
+      "note": "The board has to reject it.",
+      "dir": "16_field_update",
+      "target": "test-corrupt-transfer",
+      "needs": ["bundles"],
+      "args": {"HOST": "{board}"},
+      "locks": ["16_field_update"],
+      "hints": [
+        {"match": "Connection refused|timed out|No route to host|unreachable|Name or service", "text": "The board did not answer on port 8080. Check its address, and that it runs the SD card of this phase."}
+      ]
+    },
+    {
+      "id": "fault-b",
+      "title": "Send a bad bitstream",
+      "note": "The board has to go back to the last version.",
+      "dir": "16_field_update",
+      "target": "test-bad-bitstream",
+      "needs": ["bundles"],
+      "args": {"HOST": "{board}"},
+      "locks": ["16_field_update"],
+      "hints": [
+        {"match": "Connection refused|timed out|No route to host|unreachable|Name or service", "text": "The board did not answer on port 8080. Check its address, and that it runs the SD card of this phase."}
+      ]
+    },
+    {
+      "id": "fault-c",
+      "title": "Send a program that crashes",
+      "note": "The board has to go back to the last version.",
+      "dir": "16_field_update",
+      "target": "test-bad-app",
+      "needs": ["bundles"],
+      "args": {"HOST": "{board}"},
+      "locks": ["16_field_update"],
+      "hints": [
+        {"match": "Connection refused|timed out|No route to host|unreachable|Name or service", "text": "The board did not answer on port 8080. Check its address, and that it runs the SD card of this phase."}
+      ]
+    }
+  ]
+}

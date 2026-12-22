@@ -1,0 +1,118 @@
+{
+  "page": "tutorials/phase2-nios2",
+  "source": "docs/tutorial_phase2_nios2.md",
+  "phase": "p2",
+  "checks": ["docker", "quartus23", "usb"],
+  "steps": [
+    {
+      "id": "setup",
+      "kind": "setup",
+      "title": "Check your setup"
+    },
+    {
+      "id": "image",
+      "title": "Build the Quartus image for Nios II",
+      "note": "Downloads several GB the first time. Not needed if Quartus 23.1 is installed on this computer; later versions have no Nios II.",
+      "dir": "workbench",
+      "target": "quartus-image",
+      "done_when": "quartus23",
+      "stages": "docker",
+      "locks": ["quartus-image"]
+    },
+    {
+      "id": "compile",
+      "title": "Build the hardware",
+      "note": "Generates the Nios II system in Platform Designer and compiles the FPGA design.",
+      "dir": "04_nios2_led/quartus",
+      "target": "compile",
+      "needs": ["image"],
+      "sources": ["04_nios2_led/hdl/*.vhd", "04_nios2_led/qsys/*.tcl", "04_nios2_led/quartus/*.tcl", "common/ip/power_on_reset/*.vhd"],
+      "outputs": ["04_nios2_led/quartus/de10_nano.sof"],
+      "reports": "04_nios2_led/quartus/de10_nano",
+      "stages": "quartus-hps",
+      "locks": ["04_nios2_led"],
+      "hints": [
+        {"match": "Negative slacks found", "text": "The design compiled but does not meet its timing. The lines with a negative slack show which clock fails."}
+      ]
+    },
+    {
+      "id": "bsp",
+      "title": "Generate the BSP",
+      "note": "Creates the drivers and headers that match the hardware.",
+      "dir": "04_nios2_led/quartus",
+      "target": "bsp",
+      "needs": ["compile"],
+      "outputs": ["04_nios2_led/software/bsp/system.h"],
+      "locks": ["04_nios2_led"]
+    },
+    {
+      "id": "app",
+      "title": "Compile the software",
+      "dir": "04_nios2_led/quartus",
+      "target": "app",
+      "needs": ["bsp"],
+      "sources": ["04_nios2_led/software/app/*.c"],
+      "outputs": ["04_nios2_led/software/app/nios2_led.elf"],
+      "locks": ["04_nios2_led"]
+    },
+    {
+      "id": "usb",
+      "title": "Connect the USB-Blaster",
+      "note": "On WSL2 this attaches the board's USB port to Linux. The bus ID is found automatically.",
+      "dir": "04_nios2_led/quartus",
+      "target": "usb-ready",
+      "done_when": "usb",
+      "usb": true,
+      "locks": ["jtag"]
+    },
+    {
+      "id": "program",
+      "title": "Program the board",
+      "note": "Loads the bitstream into the FPGA. It is lost when the board loses power.",
+      "dir": "04_nios2_led/quartus",
+      "target": "program-sof",
+      "needs": ["compile", "usb"],
+      "usb": true,
+      "sources": ["04_nios2_led/quartus/de10_nano.sof"],
+      "expect": "Successfully performed operation|Configuration succeeded",
+      "expect_missing": "The programmer finished without confirming the operation.",
+      "locks": ["jtag", "04_nios2_led"]
+    },
+    {
+      "id": "download",
+      "title": "Load and start the software",
+      "note": "Loads the program into the processor in the FPGA and starts it.",
+      "dir": "04_nios2_led/quartus",
+      "target": "download-elf",
+      "needs": ["app", "program"],
+      "usb": true,
+      "sources": ["04_nios2_led/software/app/*.c"],
+      "expect": "Starting processor",
+      "expect_missing": "The program was not started.",
+      "locks": ["jtag", "04_nios2_led"],
+      "hints": [
+        {"match": "no Nios II processors|No Nios II", "text": "The FPGA has no Nios II design. Program the board first."}
+      ]
+    },
+    {
+      "id": "observe",
+      "kind": "confirm",
+      "title": "Look at the board",
+      "needs": ["download"],
+      "question": "Do the LEDs play a running pattern?",
+      "if_no": "The software is lost when the board loses power or is programmed again. Program the board, then load the software once more."
+    },
+    {
+      "id": "terminal",
+      "title": "Open the terminal",
+      "note": "Shows what the program prints, until you stop it.",
+      "dir": "04_nios2_led/quartus",
+      "target": "terminal",
+      "needs": ["download"],
+      "usb": true,
+      "terminal": true,
+      "ready": "Use the IDE stop button|Using cable",
+      "locks": ["jtag"]
+    }
+  ]
+}

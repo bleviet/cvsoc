@@ -1,0 +1,119 @@
+{
+  "page": "tutorials/phase3-hps-baremetal",
+  "source": "docs/tutorial_phase3_hps_baremetal.md",
+  "phase": "p3",
+  "checks": ["docker", "quartus", "tools", "openocd", "usb"],
+  "steps": [
+    {
+      "id": "setup",
+      "kind": "setup",
+      "title": "Check your setup"
+    },
+    {
+      "id": "image",
+      "title": "Build the Quartus image",
+      "note": "Downloads several GB the first time. Not needed if Quartus is installed on this computer.",
+      "dir": "workbench",
+      "target": "quartus-image",
+      "done_when": "quartus",
+      "stages": "docker",
+      "locks": ["quartus-image"]
+    },
+    {
+      "id": "tools",
+      "title": "Build the tools image",
+      "note": "A small Docker image with the ARM compiler and GDB. It is needed once for all phases.",
+      "dir": "workbench",
+      "target": "tools-image",
+      "done_when": "tools",
+      "stages": "docker",
+      "locks": ["tools-image"]
+    },
+    {
+      "id": "qsys",
+      "title": "Create the HPS system",
+      "note": "Runs Platform Designer.",
+      "dir": "05_hps_led/quartus",
+      "target": "qsys",
+      "needs": ["image"],
+      "sources": ["05_hps_led/qsys/*.tcl"],
+      "outputs": ["05_hps_led/qsys/hps_system/synthesis/hps_system.vhd"],
+      "stages": "quartus-hps",
+      "locks": ["05_hps_led"]
+    },
+    {
+      "id": "compile",
+      "title": "Build the hardware",
+      "note": "Patches the DDR3 files, creates the project and compiles in two passes.",
+      "dir": "05_hps_led/quartus",
+      "target": "compile",
+      "needs": ["qsys"],
+      "sources": ["05_hps_led/hdl/*.vhd", "05_hps_led/qsys/*.tcl", "05_hps_led/quartus/*.tcl"],
+      "outputs": ["05_hps_led/quartus/de10_nano.sof"],
+      "reports": "05_hps_led/quartus/de10_nano",
+      "stages": "quartus-hps",
+      "locks": ["05_hps_led"],
+      "hints": [
+        {"match": "Negative slacks found", "text": "The design compiled but does not meet its timing. The lines with a negative slack show which clock fails."}
+      ]
+    },
+    {
+      "id": "app",
+      "title": "Compile the software",
+      "note": "Compiles the bare-metal program for the ARM processor.",
+      "dir": "05_hps_led/quartus",
+      "target": "app",
+      "needs": ["tools"],
+      "sources": ["05_hps_led/software/app/*.c", "05_hps_led/software/app/*.S", "05_hps_led/software/app/*.ld"],
+      "outputs": ["05_hps_led/software/app/hps_led.bin"],
+      "locks": ["05_hps_led"]
+    },
+    {
+      "id": "usb",
+      "title": "Connect the USB-Blaster",
+      "note": "On WSL2 this attaches the board's USB port to Linux. The bus ID is found automatically.",
+      "dir": "05_hps_led/quartus",
+      "target": "usb-ready",
+      "done_when": "usb",
+      "usb": true,
+      "locks": ["jtag"]
+    },
+    {
+      "id": "program",
+      "title": "Program the board",
+      "note": "Stops the ARM processor, then loads the bitstream into the FPGA. A running Linux ends here.",
+      "dir": "05_hps_led/quartus",
+      "target": "program-sof",
+      "needs": ["compile", "usb"],
+      "usb": true,
+      "sources": ["05_hps_led/quartus/de10_nano.sof"],
+      "expect": "Successfully performed operation|Configuration succeeded",
+      "expect_missing": "The programmer finished without confirming the operation.",
+      "locks": ["jtag", "05_hps_led"]
+    },
+    {
+      "id": "download",
+      "title": "Load and start the software",
+      "note": "Restarts the ARM processor and loads the program over JTAG.",
+      "dir": "05_hps_led/quartus",
+      "target": "download-elf",
+      "needs": ["app", "program"],
+      "usb": true,
+      "sources": ["05_hps_led/software/app/*.c", "05_hps_led/software/app/*.S", "05_hps_led/software/app/*.ld"],
+      "expect": "^Done: ",
+      "expect_missing": "The program was not started.",
+      "locks": ["jtag", "05_hps_led"],
+      "hints": [
+        {"match": "HPS bus hangs|HPS did not", "text": "Unplug the power of the board for a few seconds, then program the board and load the software again."}
+      ]
+    },
+    {
+      "id": "observe",
+      "kind": "confirm",
+      "title": "Look at the board",
+      "needs": ["download"],
+      "question": "Do the LEDs step through the patterns?",
+      "if_no": "Program the board, then load the software again. If each step takes many seconds, there is no SD card with a boot loader in the slot, so the clocks are not started."
+    }
+  ]
+}

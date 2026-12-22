@@ -1,0 +1,191 @@
+{
+  "page": "tutorials/phase11-opcua",
+  "source": "docs/tutorial_phase11_opcua_industrial.md",
+  "phase": "p11",
+  "checks": ["quartus", "tools", "buildroot"],
+  "steps": [
+    {
+      "id": "setup",
+      "kind": "setup",
+      "title": "Check your setup"
+    },
+    {
+      "id": "tools",
+      "title": "Build the tools image",
+      "note": "A small Docker image with the ARM compiler and GDB. It is needed once for all phases.",
+      "dir": "workbench",
+      "target": "tools-image",
+      "done_when": "tools",
+      "stages": "docker",
+      "locks": ["tools-image"]
+    },
+    {
+      "id": "test",
+      "title": "Run the tests",
+      "note": "Runs on this computer, no board needed.",
+      "dir": "17_opcua_hps_led",
+      "target": "test",
+      "locks": ["17_opcua_hps_led"]
+    },
+    {
+      "id": "compare",
+      "title": "Compare the protocols",
+      "dir": "17_opcua_hps_led",
+      "target": "compare",
+      "locks": ["17_opcua_hps_led"]
+    },
+    {
+      "id": "sim",
+      "title": "Start the simulated server",
+      "note": "Runs on this computer until you stop it.",
+      "dir": "17_opcua_hps_led",
+      "target": "sim",
+      "service": true,
+      "ready": "opc\\.tcp|[Ll]istening",
+      "locks": ["opcua-port"]
+    },
+    {
+      "id": "browse",
+      "title": "Browse the address space",
+      "dir": "17_opcua_hps_led",
+      "target": "browse",
+      "needs": ["sim"],
+      "args": {"HOST": "127.0.0.1"},
+      "locks": ["17_opcua_hps_led-browse"],
+      "hints": [
+        {"match": "Connection refused|timed out|No route to host|unreachable", "text": "No server answered. Start the simulated server, or check the address of the board."}
+      ]
+    },
+    {
+      "id": "write",
+      "title": "Write the LED pattern",
+      "dir": "17_opcua_hps_led",
+      "target": "write",
+      "needs": ["sim"],
+      "args": {"HOST": "127.0.0.1", "VAL": "{pattern}"},
+      "locks": ["17_opcua_hps_led-write"],
+      "hints": [
+        {"match": "Connection refused|timed out|No route to host|unreachable", "text": "No server answered. Start the simulated server, or check the address of the board."}
+      ]
+    },
+    {
+      "id": "call",
+      "title": "Call the invert method",
+      "dir": "17_opcua_hps_led",
+      "target": "call",
+      "needs": ["sim"],
+      "args": {"HOST": "127.0.0.1"},
+      "locks": ["17_opcua_hps_led-call"],
+      "hints": [
+        {"match": "Connection refused|timed out|No route to host|unreachable", "text": "No server answered. Start the simulated server, or check the address of the board."}
+      ]
+    },
+    {
+      "id": "subscribe",
+      "title": "Subscribe to changes",
+      "dir": "17_opcua_hps_led",
+      "target": "subscribe",
+      "needs": ["sim"],
+      "args": {"HOST": "127.0.0.1"},
+      "locks": ["17_opcua_hps_led-subscribe"],
+      "hints": [
+        {"match": "Connection refused|timed out|No route to host|unreachable", "text": "No server answered. Start the simulated server, or check the address of the board."}
+      ],
+      "note": "Waits for three changes, up to 15 seconds each. Click “Write the LED pattern” meanwhile."
+    },
+    {
+      "id": "pubsub",
+      "title": "Listen to the telemetry",
+      "dir": "17_opcua_hps_led",
+      "target": "pubsub-listen",
+      "needs": ["sim"],
+      "locks": ["17_opcua_hps_led-pubsub"]
+    },
+    {
+      "id": "cross",
+      "title": "Compile the server for the board",
+      "dir": "17_opcua_hps_led",
+      "target": "server-cross",
+      "needs": ["tools"],
+      "sources": ["17_opcua_hps_led/software/opcua_server/*.c", "17_opcua_hps_led/software/opcua_server/*.h"],
+      "outputs": ["17_opcua_hps_led/software/opcua_server/led_opcua_server"],
+      "locks": ["17_opcua_hps_led"]
+    },
+    {
+      "id": "deploy",
+      "title": "Install the server on the board",
+      "note": "Needs your SSH key on the board, see Phase 7.",
+      "dir": "17_opcua_hps_led",
+      "target": "deploy-server",
+      "needs": ["cross"],
+      "args": {"HOST": "{board}"},
+      "expect": "^Done: ",
+      "expect_missing": "The server was not started.",
+      "locks": ["17_opcua_hps_led"],
+      "hints": [
+        {"match": "Permission denied \\(", "text": "The board does not know your SSH key yet. Do the step “Set up SSH” first."},
+        {"match": "REMOTE HOST IDENTIFICATION HAS CHANGED|Host key verification failed", "text": "The board has a new SD card image and so a new key. Remove the old one: ssh-keygen -R <board address>"},
+        {"match": "Connection refused", "text": "The board answers but has no SSH server. The Linux image of Phase 6 has none; use the one of this phase."},
+        {"match": "No route to host|timed out|Could not resolve|Network is unreachable", "text": "The board cannot be reached. Check its address and the network cable."}
+      ]
+    },
+    {
+      "id": "browse-board",
+      "title": "Browse the board",
+      "dir": "17_opcua_hps_led",
+      "target": "browse",
+      "needs": [],
+      "args": {"HOST": "{board}"},
+      "locks": ["17_opcua_hps_led-browse-board"],
+      "hints": [
+        {"match": "Connection refused|timed out|No route to host|unreachable", "text": "No server answered. Start the simulated server, or check the address of the board."}
+      ]
+    },
+    {
+      "id": "write-board",
+      "title": "Write the LEDs of the board",
+      "dir": "17_opcua_hps_led",
+      "target": "write",
+      "needs": [],
+      "args": {"HOST": "{board}", "VAL": "{pattern}"},
+      "locks": ["17_opcua_hps_led-write-board"],
+      "hints": [
+        {"match": "Connection refused|timed out|No route to host|unreachable", "text": "No server answered. Start the simulated server, or check the address of the board."}
+      ]
+    },
+    {
+      "id": "rbf",
+      "title": "Prepare the FPGA bitstream",
+      "note": "Converts the bitstream of Phase 3. If Phase 3 was not built yet, it is built first.",
+      "dir": "17_opcua_hps_led",
+      "target": "rbf",
+      "sources": ["10_linux_led/de10_nano.rbf"],
+      "outputs": ["17_opcua_hps_led/de10_nano.rbf"],
+      "stages": "quartus-hps",
+      "locks": ["17_opcua_hps_led", "10_linux_led", "05_hps_led"]
+    },
+    {
+      "id": "linux",
+      "title": "Build the Linux system",
+      "note": "Downloads and compiles the cross compiler, the kernel, U-Boot and the programs. The first time takes 15 to 30 minutes and about 10 GB.",
+      "dir": "17_opcua_hps_led",
+      "target": "buildroot",
+      "needs": ["rbf"],
+      "sources": ["17_opcua_hps_led/br2-external/configs/*", "17_opcua_hps_led/br2-external/board/de10_nano/*", "17_opcua_hps_led/software/opcua_server/*.c"],
+      "outputs": ["17_opcua_hps_led/buildroot-2024.11.1/output/images/sdcard.img"],
+      "stages": "buildroot",
+      "locks": ["17_opcua_hps_led"]
+    },
+    {
+      "id": "card",
+      "kind": "manual",
+      "title": "Write the SD card",
+      "needs": ["linux"],
+      "note": "This erases the card, so you do it yourself. Find the name of the card with lsblk and check it twice.",
+      "commands": [
+        "lsblk",
+        "make -C 17_opcua_hps_led flash SDCARD=/dev/sdX"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+{
+  "page": "tutorials/phase1-led-running",
+  "source": "docs/tutorial_phase1_led_running.md",
+  "phase": "p0",
+  "steps": [
+    {
+      "id": "setup",
+      "kind": "setup",
+      "title": "Check your setup"
+    },
+    {
+      "id": "image",
+      "title": "Build the Quartus image",
+      "note": "Downloads several GB the first time. Not needed if Quartus is installed on this computer.",
+      "dir": "workbench",
+      "target": "quartus-image",
+      "done_when": "quartus",
+      "stages": "docker",
+      "locks": ["quartus-image"]
+    },
+    {
+      "id": "build",
+      "title": "Build the bitstream",
+      "note": "Creates the Quartus project and compiles it.",
+      "dir": "01_led_running/quartus",
+      "target": "all",
+      "needs": ["image"],
+      "sources": ["01_led_running/hdl/*.vhd", "01_led_running/quartus/*.tcl", "01_led_running/quartus/*.sdc", "common/ip/power_on_reset/*.vhd"],
+      "outputs": ["01_led_running/quartus/de10_nano.sof"],
+      "reports": "01_led_running/quartus/de10_nano",
+      "stages": "quartus",
+      "locks": ["01_led_running"],
+      "hints": [
+        {"match": "Negative slacks found", "text": "The design compiled but does not meet its timing. The lines with a negative slack show which clock fails."}
+      ]
+    },
+    {
+      "id": "usb",
+      "title": "Connect the USB-Blaster",
+      "note": "On WSL2 this attaches the board's USB port to Linux. The bus ID is found automatically.",
+      "dir": "01_led_running/quartus",
+      "target": "usb-ready",
+      "done_when": "usb",
+      "usb": true,
+      "locks": ["jtag"]
+    },
+    {
+      "id": "program",
+      "title": "Program the board",
+      "note": "Loads the bitstream into the FPGA. It is lost when the board loses power.",
+      "dir": "01_led_running/quartus",
+      "target": "program-sof",
+      "needs": ["build", "usb"],
+      "usb": true,
+      "sources": ["01_led_running/quartus/de10_nano.sof"],
+      "expect": "Successfully performed operation|Configuration succeeded",
+      "expect_missing": "The programmer finished without confirming the operation.",
+      "locks": ["jtag", "01_led_running"]
+    },
+    {
+      "id": "observe",
+      "kind": "confirm",
+      "title": "Look at the board",
+      "needs": ["program"],
+      "question": "Does one light run along the eight LEDs?",
+      "if_no": "Check that the board still has power and program it again: the design is lost at every power cycle.",
+      "sources": ["01_led_running/quartus/de10_nano.sof"]
+    }
+  ]
+}

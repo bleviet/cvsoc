@@ -8,8 +8,12 @@
 //   files or to Markdown that is not on the site go to GitHub;
 // - "Edit page" points at the source file on GitHub.
 //
+// - "<!-- run: step -->" marks the place of a workbench step
+//   (../../workbench/steps): a step card with WORKBENCH=1, otherwise removed.
+//
 // The build stops on a link to a file that does not exist, and on a Markdown
-// file in docs/ or <project>/doc/ that pages.mjs neither lists nor excludes.
+// file in docs/ or <project>/doc/ that pages.mjs neither lists nor excludes,
+// and on a step marker without a step (or the other way round).
 
 import fs from "node:fs";
 import path from "node:path";
@@ -20,7 +24,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const site = path.resolve(here, "..");
 const repo = path.resolve(site, "..");
 const out = path.join(site, "src", "content", "docs");
-const base = (process.env.DOCS_BASE ?? "/cvsoc").replace(/\/$/, "");
+const workbench = process.env.WORKBENCH === "1";
+const base = (process.env.DOCS_BASE ?? (workbench ? "/" : "/cvsoc")).replace(/\/$/, "");
 
 const rel = (abs) => path.relative(repo, abs).split(path.sep).join("/");
 const problems = [];
@@ -69,6 +74,32 @@ function rewriteLink(file, target) {
     return target;
   }
   return githubUrl(r, fs.statSync(abs).isDirectory()) + hash;
+}
+
+// Workbench steps per page: { "docs/….md": Set of step ids }.
+const stepsDir = path.join(repo, "workbench", "steps");
+const steps = new Map();
+for (const f of fs.readdirSync(stepsDir).filter((f) => f.endsWith(".json"))) {
+  const page = JSON.parse(fs.readFileSync(path.join(stepsDir, f), "utf8"));
+  const listedPage = listed.get(page.source);
+  if (!listedPage || `${listedPage.section}/${listedPage.slug}` !== page.page || listedPage.phase !== page.phase) {
+    problems.push(`workbench/steps/${f}: page, source or phase does not match pages.mjs`);
+  }
+  steps.set(page.source, new Set(page.steps.map((s) => s.id)));
+}
+
+function placeSteps(file, text) {
+  const known = steps.get(rel(file)) ?? new Set();
+  const placed = new Set();
+  const result = text.replace(/^<!--\s*run:\s*([\w-]+)\s*-->$/gm, (all, id) => {
+    if (!known.has(id)) problems.push(`${rel(file)}: "run: ${id}" has no step in workbench/steps/`);
+    placed.add(id);
+    return workbench ? `<div class="wb-step not-content" data-step="${id}"></div>` : "";
+  });
+  for (const id of known) {
+    if (!placed.has(id)) problems.push(`${rel(file)}: step "${id}" of workbench/steps/ has no "<!-- run: ${id} -->"`);
+  }
+  return result;
 }
 
 // Rewrite links outside code: skip fenced blocks and inline code spans.
@@ -143,7 +174,7 @@ for (const page of pages) {
   ].join("\n");
   const dest = path.join(out, page.section, `${page.slug}.md`);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
-  fs.writeFileSync(dest, fm + "\n" + convert(file, text));
+  fs.writeFileSync(dest, fm + "\n" + convert(file, placeSteps(file, text)));
 }
 
 // 3. The landing page is written for the site (it is generated from pages.mjs).

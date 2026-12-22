@@ -1,0 +1,53 @@
+{
+  "page": "tutorials/phase9-secure-boot",
+  "source": "13_secure_boot/doc/README.md",
+  "phase": "p9",
+  "checks": ["docker", "quartus", "buildroot"],
+  "steps": [
+    {
+      "id": "setup",
+      "kind": "setup",
+      "title": "Check your setup"
+    },
+    {
+      "id": "keys",
+      "title": "Create the AES key",
+      "dir": "13_secure_boot",
+      "target": "keys",
+      "outputs": ["13_secure_boot/aes_key.key"],
+      "locks": ["13_secure_boot"]
+    },
+    {
+      "id": "encrypt",
+      "title": "Encrypt the bitstream",
+      "note": "With Quartus Lite this ends with an expected message: encryption needs the Standard or Pro edition.",
+      "dir": "13_secure_boot",
+      "target": "encrypt",
+      "needs": ["keys"],
+      "expect": "Error \\(213052\\)|Done! Generated",
+      "expect_missing": "Quartus did not try to encrypt the bitstream.",
+      "stages": "quartus-hps",
+      "locks": ["13_secure_boot", "05_hps_led"]
+    },
+    {
+      "id": "rsa",
+      "title": "Create the RSA key pair",
+      "dir": "13_secure_boot",
+      "target": "rsa_keys",
+      "outputs": ["13_secure_boot/keys/dev_key.pub"],
+      "locks": ["13_secure_boot"]
+    },
+    {
+      "id": "sign",
+      "title": "Build and sign the firmware",
+      "note": "Uses the Linux image of Phase 6. If it is missing, it is built first, which takes 15 to 30 minutes.",
+      "dir": "13_secure_boot",
+      "target": "sign_fit",
+      "needs": ["rsa"],
+      "sources": ["13_secure_boot/fit_image.its"],
+      "outputs": ["13_secure_boot/signed_firmware.itb"],
+      "stages": "buildroot",
+      "locks": ["13_secure_boot", "10_linux_led"]
+    }
+  ]
+}
