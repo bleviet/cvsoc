@@ -4,12 +4,12 @@
 #
 # Usage (from this directory — 12_zephyr_led/):
 #   make init     — Initialise west workspace (once, downloads ~1.5 GB)
-#   make deps     — Install Python deps from Zephyr requirements.txt
+#   make deps     — Install west and the Python deps of Zephyr into .venv/
 #   make build    — Build the application (west build -b cyclonev_socdk)
-#   make flash    — Flash via USB-Blaster II (west flash; board must be connected)
-#   make debug    — Launch OpenOCD + GDB (west debug; board must be connected)
+#   make flash    — Load Zephyr into the board (USB-Blaster II, SD card with U-Boot)
+#   make debug    — Load Zephyr and debug it with GDB
 #   make clean    — Remove build/ directory
-#   make pristine — Remove build/ AND re-fetch west workspace
+#   make pristine — Remove build/, .venv/ and the downloaded west workspace
 #   make help     — Show this help
 #
 # Environment variables (override with make VAR=value):
@@ -17,7 +17,7 @@
 #   WEST_OPTS     — Extra options passed to west build
 #   ZEPHYR_SDK_INSTALL_DIR — Path to Zephyr SDK (auto-detected if in default locations)
 #
-# The west workspace is created at zephyrproject/ (inside this directory).
+# The west workspace is this directory: zephyr/, modules/, bootloader/, tools/.
 # The application source lives in app/ (the west 'self' project per west.yml).
 
 PROJECT_DIR   := $(CURDIR)
@@ -30,7 +30,6 @@ NEEDS_SOFTWARE_TOOLS ?= 0
 
 include ../common/make/quartus-version.mk
 
-PHASE6_SPL    := $(REPO_ROOT)/10_linux_led/buildroot-2024.11.1/output/build/uboot-2024.07/spl/u-boot-spl
 # west places .west/ at the project root (12_zephyr_led/).
 # zephyr/ is a sibling of app/ inside this directory.
 WORKSPACE_DIR := $(PROJECT_DIR)
@@ -38,6 +37,12 @@ APP_DIR       := $(PROJECT_DIR)/app
 BUILD_DIR     := $(PROJECT_DIR)/build
 
 BOARD         ?= cyclonev_socdk
+# west and the Python packages of Zephyr: from .venv/ if 'make deps' made it,
+# otherwise the west of this computer.
+VENV          := $(PROJECT_DIR)/.venv
+ifneq ($(wildcard $(VENV)/bin/west),)
+export PATH   := $(VENV)/bin:$(PATH)
+endif
 WEST          := west
 WEST_OPTS     ?=
 
@@ -47,7 +52,6 @@ export ZEPHYR_SDK_INSTALL_DIR
 
 PATCHES_DIR   := $(APP_DIR)/patches
 ZEPHYR_DIR    := $(WORKSPACE_DIR)/zephyr
-ZEPHYR_SPL    := $(ZEPHYR_DIR)/boards/intel/socfpga_std/cyclonev_socdk/support/u-boot-spl
 # Sentinel file — recreated whenever patches are (re)applied
 PATCH_STAMP   := $(BUILD_DIR)/.patches_applied
 
@@ -56,25 +60,32 @@ PATCH_STAMP   := $(BUILD_DIR)/.patches_applied
 all: build
 
 # ── Workspace initialisation ────────────────────────────────────────────────
-# Creates zephyrproject/ and checks out Zephyr v3.7.0 plus all west projects.
+# Checks out the Zephyr revision of app/west.yml plus all west projects.
 # Must be run once before 'make build'.
 init: $(WORKSPACE_DIR)/.west/config
 
+$(VENV)/bin/west:
+	@python3 -m venv $(VENV) || { echo "Install the venv module: sudo apt install python3-venv" >&2; exit 1; }
+	$(VENV)/bin/pip install --quiet west
+
 $(WORKSPACE_DIR)/.west/config:
+	@command -v $(WEST) >/dev/null || $(MAKE) --no-print-directory $(VENV)/bin/west
 	@echo "══════════════════════════════════════════════════════════════"
 	@echo "  Initialising Zephyr west workspace (this downloads ~1.5 GB)"
 	@echo "══════════════════════════════════════════════════════════════"
-	$(WEST) init -l $(APP_DIR)
-	$(WEST) update
+	export PATH="$(VENV)/bin:$$PATH"; $(WEST) init -l $(APP_DIR) && $(WEST) update || \
+	    { rm -rf $(WORKSPACE_DIR)/.west; echo "The download did not finish. Run 'make init' again; it continues where it stopped." >&2; exit 1; }
 	@$(MAKE) --no-print-directory patch
 	@echo ""
 	@echo "Workspace ready. Run 'make deps', then 'make build'."
 
 # ── Python dependencies ──────────────────────────────────────────────────────
 # Installs Zephyr's Python requirements after the workspace has been initialised.
-deps: $(WORKSPACE_DIR)/.west/config
-	pip3 install --user -r $(WORKSPACE_DIR)/zephyr/scripts/requirements.txt
-	@echo "Python dependencies installed."
+# They go into .venv/: current distributions do not let pip install into the
+# system's Python.
+deps: $(WORKSPACE_DIR)/.west/config $(VENV)/bin/west
+	$(VENV)/bin/pip install --quiet -r $(ZEPHYR_DIR)/scripts/requirements.txt
+	@echo "Python dependencies installed into .venv/."
 
 # ── Build ────────────────────────────────────────────────────────────────────
 build: $(WORKSPACE_DIR)/.west/config
@@ -101,36 +112,45 @@ patch: $(PATCH_STAMP)
 
 $(PATCH_STAMP): $(wildcard $(PATCHES_DIR)/*.patch) | $(WORKSPACE_DIR)/.west/config
 	@echo "Applying local patches to zephyr/ ..."
-	@cd $(ZEPHYR_DIR) && git apply --check $(PATCHES_DIR)/*.patch 2>/dev/null \
-	    && git apply $(PATCHES_DIR)/*.patch \
-	    || echo "  (patches already applied or not applicable — skipping)"
+	@cd $(ZEPHYR_DIR) && for p in $(PATCHES_DIR)/*.patch; do \
+	    if git apply --reverse --check $$p 2>/dev/null; then echo "  $${p##*/}: already applied"; \
+	    elif git apply $$p; then echo "  $${p##*/}: applied"; \
+	    else echo "  $${p##*/} does not fit this version of Zephyr." >&2; exit 1; fi; \
+	done
 	@mkdir -p $(BUILD_DIR)
 	@touch $(PATCH_STAMP)
 
 # ── Flash ────────────────────────────────────────────────────────────────────
-# Requires:
-#   - DE10-Nano powered on and connected via USB-Blaster II
-#   - USB-Blaster II forwarded to WSL2 (usbipd)
-#   - Preloader (u-boot-spl) in zephyr board support dir (see doc/README.md)
+# Loads Zephyr into the DDR3 over JTAG (host OpenOCD). U-Boot sets up the DDR3, so
+# an SD card with the Linux image of Phase 6 (or a later phase) must be in the slot.
+# Nothing is written to the card.
+#
+# Not 'west flash': the scripts of this board in Zephyr write to the wrong debug
+# port, which hangs the HPS bus until the power is unplugged.
+ZEPHYR_BIN    := $(BUILD_DIR)/zephyr/zephyr.bin
+ZEPHYR_ELF    := $(BUILD_DIR)/zephyr/zephyr.elf
+ZEPHYR_GDB     = $(firstword $(wildcard $(addprefix $(ZEPHYR_SDK_INSTALL_DIR)/,gnu/arm-zephyr-eabi/bin/arm-zephyr-eabi-gdb arm-zephyr-eabi/bin/arm-zephyr-eabi-gdb)))
+ZEPHYR_LOAD    = -f $(PROJECT_DIR)/scripts/load_zephyr.tcl -c "init" -c "zephyr_load $(ZEPHYR_BIN)"
 
-$(PHASE6_SPL):
-	@echo "═══════════════════════════════════════════════════════════════"
-	@echo "  Building missing dependency: 10_linux_led U-Boot SPL"
-	@echo "  (This might take ~30 minutes on first run!)"
-	@echo "═══════════════════════════════════════════════════════════════"
-	$(MAKE) -C $(REPO_ROOT)/10_linux_led buildroot
+$(ZEPHYR_BIN) $(ZEPHYR_ELF):
+	@echo "Zephyr is not built yet. Run 'make build' first." >&2; exit 1
 
-$(ZEPHYR_SPL): $(PHASE6_SPL) | $(WORKSPACE_DIR)/.west/config
-	@echo "Copying U-Boot SPL from Phase 6..."
-	@mkdir -p $$(dirname "$@")
-	@cp "$<" "$@"
-
-flash: $(PATCH_STAMP) $(BUILD_DIR)/zephyr/zephyr.elf $(ZEPHYR_SPL)
-	$(WEST) flash --build-dir $(BUILD_DIR)
+flash: usb-ready $(ZEPHYR_BIN)
+	$(HPS_OPENOCD) $(ZEPHYR_LOAD) -c "resume" -c "shutdown"
+	@echo "Done: Zephyr is running."
 
 # ── Debug ─────────────────────────────────────────────────────────────────────
-debug: $(BUILD_DIR)/zephyr/zephyr.elf $(ZEPHYR_SPL)
-	$(WEST) debug --build-dir $(BUILD_DIR)
+# Loads Zephyr, then opens GDB and stops at main(). OpenOCD ends with GDB.
+debug: usb-ready $(ZEPHYR_ELF)
+	@test -n "$(ZEPHYR_GDB)" || { echo "No GDB in $(ZEPHYR_SDK_INSTALL_DIR): install the Zephyr SDK." >&2; exit 1; }
+	@mkdir -p $(BUILD_DIR); log=$(BUILD_DIR)/openocd.log; \
+	setsid $(HPS_OPENOCD) $(ZEPHYR_LOAD) -c "echo zephyr-ready" > $$log 2>&1 & server=$$!; \
+	trap "kill $$server 2>/dev/null" EXIT; trap "exit 143" TERM; \
+	echo "Loading Zephyr ..."; \
+	until grep -q zephyr-ready $$log 2>/dev/null; do \
+	  kill -0 $$server 2>/dev/null || { grep -v DEPRECATED $$log >&2; exit 1; }; sleep 0.5; done; \
+	$(ZEPHYR_GDB) -q -ex "set confirm off" -ex "set remotetimeout 30" \
+	  -ex "target extended-remote :3333" -ex "hbreak main" -ex "continue" $(ZEPHYR_ELF)
 
 # ── Rebuild only (no west update) ─────────────────────────────────────────────
 rebuild:
@@ -141,9 +161,13 @@ clean:
 	rm -rf $(BUILD_DIR)
 	@echo "Cleaned: $(BUILD_DIR)"
 
+# Only what west and pip downloaded: the workspace is this project directory, so
+# app/, doc/ and the Makefile are in it, too.
+WEST_DIRS     := $(addprefix $(WORKSPACE_DIR)/,.west zephyr modules bootloader tools)
+
 pristine: clean
-	rm -rf $(WORKSPACE_DIR)
-	@echo "Cleaned: $(WORKSPACE_DIR)"
+	rm -rf $(WEST_DIRS) $(VENV)
+	@echo "Cleaned: the west workspace and .venv/"
 
 # ── Help ──────────────────────────────────────────────────────────────────────
 help:
@@ -153,11 +177,11 @@ help:
 	@echo "  init      — Initialise west workspace (once; downloads ~1.5 GB)"
 	@echo "  deps      — Install Python deps (run after init)"
 	@echo "  build     — Build for cyclonev_socdk board"
-	@echo "  flash     — Flash via USB-Blaster II (board must be connected)"
+	@echo "  flash     — Load Zephyr into the board (SD card with U-Boot needed)"
 	@echo "  debug     — OpenOCD + GDB debug session"
 	@echo "  patch     — (Re)apply local patches to zephyr/ checkout"
 	@echo "  clean     — Remove build/ directory"
-	@echo "  pristine  — Remove build/ and zephyrproject/ (full reset)"
+	@echo "  pristine  — Remove build/, .venv/ and the downloaded workspace"
 	@echo "  help      — Show this message"
 	@echo ""
 	@echo "Board:        $(BOARD)"

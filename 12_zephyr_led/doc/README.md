@@ -68,7 +68,7 @@ See [docs/INSTALL_DEPS_PHASE8.md](../../docs/INSTALL_DEPS_PHASE8.md) for full in
 ├── west.yml                       ← not used directly (app/west.yml is the manifest)
 ├── .gitignore                     ← ignores zephyr/, modules/, build/, .west/
 ├── app/
-│   ├── west.yml                   ← west manifest: Zephyr main + imports
+│   ├── west.yml                   ← west manifest: Zephyr commit + imports
 │   ├── CMakeLists.txt             ← Zephyr CMake entry point
 │   ├── prj.conf                   ← Kconfig: GPIO, UART console, threads
 │   ├── boards/
@@ -116,10 +116,11 @@ Memory region   Used Size  Region Size  %age Used
 
 ```bash
 make flash
-# Requires: USB-Blaster II connected + Zephyr preloader in board support dir
+# Requires: USB-Blaster II connected + SD card with the U-Boot of Phase 6 in the slot
 ```
 
-The Zephyr OpenOCD runner loads the preloader then Zephyr ELF via JTAG.
+OpenOCD restarts the HPS, lets U-Boot set up the DDR3, and loads Zephyr via JTAG
+([`scripts/load_zephyr.tcl`](../scripts/load_zephyr.tcl)).
 
 ### 4. Monitor UART output
 
@@ -165,7 +166,7 @@ Threads started. Press KEY0 or KEY1 to change pattern.
 | [`app/src/main.c`](../app/src/main.c) | Application: threads, GPIO setup, LED patterns |
 | [`app/boards/cyclonev_socdk.overlay`](../app/boards/cyclonev_socdk.overlay) | DTS overlay: FPGA LED PIO, KEY[0]/KEY[1] |
 | [`app/prj.conf`](../app/prj.conf) | Kconfig: GPIO, console, multithreading |
-| [`app/west.yml`](../app/west.yml) | West manifest: pins Zephyr to `main` |
+| [`app/west.yml`](../app/west.yml) | West manifest: pins the Zephyr commit |
 
 ---
 

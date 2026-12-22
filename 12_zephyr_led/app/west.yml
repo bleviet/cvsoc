@@ -1,6 +1,5 @@
 manifest:
-  # Zephyr v3.7.0 — Long-Term Support release
-  # Compatible with Zephyr SDK 1.0.1
+  # Zephyr main, for Zephyr SDK 1.0.x
   # Board: cyclonev_socdk (Intel Cyclone V SoC — same HPS as DE10-Nano)
   remotes:
     - name: zephyrproject-rtos
@@ -9,7 +8,9 @@ manifest:
   projects:
     - name: zephyr
       remote: zephyrproject-rtos
-      revision: main
+      # A commit of main that was tested on the board (December 2026). "main" itself
+      # changes every day, and a new version can stop this project from working.
+      revision: 21c3c749db7548a5811bfdeab5c8cb96ad87fae7
       import: true
 
   self:

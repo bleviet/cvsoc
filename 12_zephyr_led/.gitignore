@@ -17,3 +17,6 @@ twister-out/
 *~
 __pycache__/
 *.pyc
+
+# Python packages installed by make
+.venv/
