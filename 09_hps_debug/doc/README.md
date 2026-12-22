@@ -111,8 +111,9 @@ cd 09_hps_debug/quartus
 make openocd
 ```
 
-This programs the FPGA, loads the binary into OCRAM via OpenOCD, and leaves
-OpenOCD running with the GDB server active on port 3333.
+This restarts the HPS, halts it early in its boot, and leaves OpenOCD running
+with the GDB server active on port 3333. Program the FPGA first with
+`make program-sof`; GDB loads the binary into OCRAM.
 
 ### Launch GDB client (Terminal 2)
 
@@ -136,7 +137,7 @@ $1 = {step_count = 0, irq_count = 0, last_irq_id = 0, led_pattern = 85}
 (gdb) inspect-gicd                     # verify GIC Distributor config
 === GIC Distributor (0xFFFED000) ===
 GICD_CTLR       (0xFFFED000):  0x00000001   ← forwarding enabled
-GICD_ISENABLER1 (0xFFFED104):  0x00000100   ← bit 8 = ID 72 enabled
+GICD_ISENABLER2 (0xFFFED108):  0x00000100   ← bit 8 = ID 72 enabled
 
 (gdb) hbreak irq_c_handler             # break on next button press
 (gdb) continue
@@ -202,7 +203,7 @@ if (edges & 0x2) {
 | Register       | Address        | Description                                        |
 |----------------|---------------|----------------------------------------------------|
 | GICD_CTLR      | `0xFFFED000`  | Global enable for interrupt forwarding             |
-| GICD_ISENABLER1| `0xFFFED104`  | Enable bits for SPI[32]–SPI[63] (IDs 64–95)       |
+| GICD_ISENABLER2| `0xFFFED108`  | Enable bits for SPI[32]–SPI[63] (IDs 64–95)       |
 | GICD_IPRIORITYR| `0xFFFED448`  | Priority for ID 72 (byte offset 72×4 = 0x120)     |
 | GICD_ITARGETSR | `0xFFFED848`  | CPU target for ID 72                               |
 | GICC_CTLR      | `0xFFFEC100`  | CPU Interface enable                               |

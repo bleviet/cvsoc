@@ -80,30 +80,27 @@ app:
 
 check_timing:
 	$(call QTOOL,python3 $(QROOT)/00_led_blinking/scripts/check_timing_slacks.py \
-	  $(REVISION_NAME).sta.rpt 2>/dev/null || true)
+	  $(REVISION_NAME).sta.rpt)
 
 program-sof: usb-ready $(REVISION_NAME).sof
-	$(QUARTUS_PROGRAM)
+	$(QUARTUS_PROGRAM_HPS)
 
 # download-elf: Loads the bare-metal binary into DDR3 via JTAG (host OpenOCD).
-#   NOTE: The DDR3 controller must be initialised by U-Boot SPL first.
-#   Boot the board to U-Boot (do not boot into Linux), then run this target.
+#   The DDR3 controller must be set up first, which U-Boot does. So this restarts
+#   the HPS and halts it in U-Boot: an SD card with U-Boot (Phase 6) must be in
+#   the slot (see common/openocd/hps_restart.tcl).
 #
 #   Uses the standard system openocd with the usb_blaster/ublast2 driver.
 #
 #   Prerequisites on the WSL2 host:
 #     sudo apt-get install openocd          # version 0.11.0 or later
 #     # udev rules for USB Blaster II are already installed by the repo setup
-OPENOCD_UBLAST_CFG = ../scripts/de10_nano_hps_ublast2.cfg
-BLASTER_FW         = $(REPO_ROOT)/12_zephyr_led/zephyr/boards/intel/socfpga_std/cyclonev_socdk/support/blaster_6810.hex
 APP_BIN            = $(REPO_ROOT)/$(PROJECT_NAME)/software/app/ddr3_hps_test.bin
 
 download-elf: usb-ready $(APP_DIR)/ddr3_hps_test.elf
-	openocd \
-	  -c "set BLASTER_FW $(BLASTER_FW)" \
-	  -f $(realpath $(OPENOCD_UBLAST_CFG)) \
+	$(HPS_OPENOCD) \
 	  -c "init" \
-	  -c "halt" \
+	  -c "hps_restart ddr3" \
 	  -c "load_image $(APP_BIN) 0x00100000 bin" \
 	  -c "resume 0x00100000" \
 	  -c "shutdown"

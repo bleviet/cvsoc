@@ -90,22 +90,20 @@ app:
 
 check_timing:
 	$(call QTOOL,python3 $(QROOT)/00_led_blinking/scripts/check_timing_slacks.py \
-	  $(REVISION_NAME).sta.rpt 2>/dev/null || true)
+	  $(REVISION_NAME).sta.rpt)
 
 program-sof: usb-ready $(REVISION_NAME).sof
-	$(QUARTUS_PROGRAM)
+	$(QUARTUS_PROGRAM_HPS)
 
 # download-elf: OpenOCD on the host with the DE10-Nano USB-Blaster II config.
-OPENOCD_UBLAST_CFG = ../scripts/de10_nano_hps_ublast2.cfg
-BLASTER_FW = $(REPO_ROOT)/12_zephyr_led/zephyr/boards/intel/socfpga_std/cyclonev_socdk/support/blaster_6810.hex
+# The HPS is restarted and halted early in its boot, so this also works while
+# Linux runs from an SD card (see common/openocd/hps_restart.tcl).
 APP_BIN    = $(REPO_ROOT)/$(PROJECT_NAME)/software/app/hps_led.bin
 
 download-elf: usb-ready $(APP_DIR)/hps_led.elf
-	openocd \
-	  -c "set BLASTER_FW $(BLASTER_FW)" \
-	  -f $(realpath $(OPENOCD_UBLAST_CFG)) \
+	$(HPS_OPENOCD) \
 	  -c "init" \
-	  -c "fpgasoc_prepare_ocram_exec" \
+	  -c "hps_restart clocks" \
 	  -c "load_image $(APP_BIN) 0xFFFF0000 bin" \
 	  -c "resume 0xFFFF0000" \
 	  -c "shutdown"

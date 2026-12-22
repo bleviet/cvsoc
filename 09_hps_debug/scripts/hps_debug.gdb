@@ -3,7 +3,7 @@
 # Used by: make gdb  (in 09_hps_debug/quartus/)
 # Requires: OpenOCD running (start with 'make openocd')
 #
-# GDB client: arm-none-eabi-gdb (installed by 'make setup')
+# GDB client: arm-none-eabi-gdb (in the Docker image cvsoc/tools:1.0)
 #
 # This script demonstrates GDB debugging techniques for bare-metal ARM:
 #   1. Connecting to OpenOCD GDB server on port 3333
@@ -17,6 +17,9 @@
 #   Terminal 2:  make gdb              (runs this script)
 
 # ── 1. Connect to OpenOCD GDB server ─────────────────────────────────────────
+# Read the code from the ELF file. Over JTAG each small read takes 0.1 s, and GDB
+# needs dozens of them at every stop.
+set trust-readonly-sections on
 target remote localhost:3333
 
 # Disable MMU/caches so raw memory reads reflect actual register values.
@@ -38,6 +41,23 @@ hbreak main
 # Fires whenever the LED pattern is updated (by main loop OR by ISR).
 watch g_debug.led_pattern
 
+# next-pattern: run until the LED pattern has changed, then show it.
+# The processor stops before the access, also when it only reads the pattern,
+# and OpenOCD does not tell GDB that a watchpoint was the reason. So a plain
+# "continue" stops at the same instruction again; it has to be stepped over.
+define next-pattern
+  set $old = g_debug.led_pattern
+  while g_debug.led_pattern == $old
+    disable 2
+    stepi
+    enable 2
+    if g_debug.led_pattern == $old
+      continue
+    end
+  end
+  print/x g_debug.led_pattern
+end
+
 # ── 5. Helper commands ────────────────────────────────────────────────────────
 
 # inspect-gicd: show GIC Distributor enable registers and button IRQ config.
@@ -45,8 +65,8 @@ define inspect-gicd
   echo === GIC Distributor (0xFFFED000) ===\n
   echo GICD_CTLR       (0xFFFED000): \n
   x/1xw 0xFFFED000
-  echo GICD_ISENABLER1 (0xFFFED104): \n
-  x/1xw 0xFFFED104
+  echo GICD_ISENABLER2 (0xFFFED108): \n
+  x/1xw 0xFFFED108
   echo GICD_IPRIORITYR (0xFFFED448, ID 72): \n
   x/1xb 0xFFFED448
   echo GICD_ITARGETSR  (0xFFFED848, ID 72): \n
@@ -95,6 +115,7 @@ echo   inspect-gicc          — read GIC CPU Interface registers\n
 echo   inspect-button-pio    — read button PIO registers\n
 echo   inspect-led-pio       — read LED PIO data register\n
 echo   inspect-debug         — print g_debug struct\n
+echo   next-pattern          — continue to the next LED pattern\n
 echo   si / stepi            — single instruction step (assembly level)\n
 echo   hbreak irq_c_handler  — break on next button press\n
 echo   bt                    — backtrace\n

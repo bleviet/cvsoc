@@ -23,13 +23,7 @@ include ../../common/make/quartus-version.mk
 HPS_IP   ?= 192.168.1.100
 HPS_USER ?= root
 
-UNAME_SHIM  = $(REPO_ROOT)/common/docker/uname_shim.sh
-OPENOCD_CFG = ../scripts/de10_nano_hps.cfg
 
-# Debug/download targets always run in the 23.1 container: only its Altera
-# openocd (with the uname shim) supports the DE10-Nano USB-Blaster II, and they
-# run via docker regardless of the effective QUARTUS_RUNNER.
-DEBUG_IMAGE ?= cvsoc/quartus:23.1
 
 .PHONY: all qsys patch-oct project compile app check_timing \
         program-sof download-elf deploy-elf usb-wsl usb-windows clean
@@ -88,29 +82,20 @@ app:
 
 check_timing:
 	$(call QTOOL,python3 $(QROOT)/00_led_blinking/scripts/check_timing_slacks.py \
-	  $(REVISION_NAME).sta.rpt 2>/dev/null || true)
+	  $(REVISION_NAME).sta.rpt)
 
 program-sof: usb-ready $(REVISION_NAME).sof
-	$(QUARTUS_PROGRAM)
+	$(QUARTUS_PROGRAM_HPS)
 
-# download-elf: run inside the 23.1 container using Altera's openocd with the
-# DE10-Nano USB-Blaster II (uname shim required by the OpenOCD support files).
+# The HPS is restarted and halted early in its boot, so this also works while
+# Linux runs from an SD card (see common/openocd/hps_restart.tcl).
 download-elf: usb-ready $(APP_DIR)/hps_interrupts.elf
-	docker run --rm --user $$(id -u):$$(id -g) --privileged \
-	  -v $(REPO_ROOT):/work \
-	  -v $(UNAME_SHIM):/usr/local/bin/uname:ro \
-	  -v $(realpath $(OPENOCD_CFG)):/tmp/de10_nano_hps.cfg:ro \
-	  $(DEBUG_IMAGE) \
-	  bash -c '\
-	    /opt/intelFPGA/quartus/bin/jtagd && sleep 2 && \
-	    /opt/intelFPGA/quartus/bin/openocd \
-	      -f /tmp/de10_nano_hps.cfg \
-	      -c "init" \
-	      -c "halt" \
-	      -c "load_image /work/07_hps_interrupts/software/app/hps_interrupts.bin 0xFFFF0000 bin" \
-	      -c "resume 0xFFFF0000" \
-	      -c "shutdown"; \
-	    kill $$(pgrep jtagd) 2>/dev/null || true'
+	$(HPS_OPENOCD) \
+	  -c "init" \
+	  -c "hps_restart clocks" \
+	  -c "load_image $(REPO_ROOT)/$(PROJECT_NAME)/software/app/hps_interrupts.bin 0xFFFF0000 bin" \
+	  -c "resume 0xFFFF0000" \
+	  -c "shutdown"
 	@echo "Done: HPS interrupt application is running."
 
 deploy-elf: $(APP_DIR)/hps_interrupts.elf
