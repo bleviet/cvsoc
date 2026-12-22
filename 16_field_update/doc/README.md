@@ -63,6 +63,8 @@ Before reprogramming the Cyclone V FPGA at runtime, [`ota_daemon.py`](../daemon/
 
 You can verify the complete Part 1 (happy-path update) and Part 3 (all 4 fault-injection & rollback scenarios) on your Linux PC before touching hardware:
 
+<!-- run: setup -->
+
 ```bash
 cd 16_field_update
 make test
@@ -81,9 +83,32 @@ Ran 5 tests in 2.1s
 OK
 ```
 
+<!-- run: test -->
+
 ---
 
 ## Part 1: Auto-Boot & Live Network Update on Hardware
+
+### Before you start: the SD card
+
+The update service on the board is part of the Linux image of this project. Build it and write it to an SD card:
+
+```bash
+cd 16_field_update
+make buildroot
+lsblk                       # find the name of the card, and check it twice
+make flash SDCARD=/dev/sdX
+```
+
+<!-- run: rbf -->
+
+<!-- run: linux -->
+
+<!-- run: card -->
+
+<!-- run: boot -->
+
+[Phase 7](../../docs/tutorial_phase7_ethernet.md) explains how to connect the board to the network and how to find its address.
 
 ### Step 1: Build the OTA Update Bundles
 
@@ -99,6 +124,10 @@ This builds five `.tar.gz` bundles in `build/`:
 - `build/fw_bad_rbf.tar.gz` — Uncompressed/invalid `.rbf` bitstream (Fault B)
 - `build/fw_crash_app.tar.gz` — Crashing `led_server` binary (Fault C)
 
+<!-- run: tools -->
+
+<!-- run: bundles -->
+
 ### Step 2: Query Current Board Status
 
 ```bash
@@ -109,6 +138,8 @@ make status HOST=fe80::2833:8aff:fe95:cb3d%eth0
 
 At initial power-up, the board runs `slot_a` (`v1.0.0`), and the lower 4 LEDs (`0x0F`) are lit.
 
+<!-- run: status -->
+
 ### Step 3: Push `v2.0.0` Over the Network (Zero JTAG)
 
 ```bash
@@ -116,6 +147,8 @@ make push-v2 HOST=192.168.1.100
 ```
 
 The board unpacks `fw_v2.0.0.tar.gz`, verifies the SHA-256 checksums, stages the files into `slot_b`, reprograms the FPGA via `fpga_load`, starts `slot_b/led_server`, verifies the UDP health check on port `5005`, and atomically commits `active -> slot_b`. The board LEDs immediately switch to `0xA5`.
+
+<!-- run: push -->
 
 ---
 
@@ -127,6 +160,8 @@ The board unpacks `fw_v2.0.0.tar.gz`, verifies the SHA-256 checksums, stages the
 make test-corrupt-transfer HOST=192.168.1.100
 ```
 
+<!-- run: fault-a -->
+
 `pack_bundle.py --corrupt-payload` flips a byte in `de10_nano.rbf` after generating `manifest.json`. `ota_daemon` catches the SHA-256 mismatch in `/tmp/ota_staging/` and rejects the update before stopping the running application (**zero downtime**).
 
 ### Fault Scenario B: Bad / Uncompressed FPGA Bitstream (`CONF_DONE` Timeout)
@@ -135,6 +170,8 @@ make test-corrupt-transfer HOST=192.168.1.100
 make test-bad-bitstream HOST=192.168.1.100
 ```
 
+<!-- run: fault-b -->
+
 `pack_bundle.py --bad-rbf` packages an invalid/uncompressed `.rbf` with a valid SHA-256 in `manifest.json`. When `fpga_load` fails to reach `CONF_DONE`, `ota_daemon` automatically reloads the previous slot's working `.rbf`, restarts the previous slot's `led_server`, verifies its UDP health probe, and reports `status: rolled_back`.
 
 ### Fault Scenario C: Crashing Application Firmware (`UDP Health Probe` Failure)
@@ -142,5 +179,7 @@ make test-bad-bitstream HOST=192.168.1.100
 ```bash
 make test-bad-app HOST=192.168.1.100
 ```
+
+<!-- run: fault-c -->
 
 `fw_crash_app.tar.gz` contains a valid `.rbf` and a valid SHA-256, but its `led_server` binary exits immediately with a startup fault. `ota_daemon` detects the failed startup / UDP health probe, reverts `/opt/firmware/active` to the previous known-good slot, reloads its `.rbf` and `led_server`, and confirms recovery.

@@ -19,6 +19,7 @@ QUARTUS_SUPPORTED ?= 23.1 25.1
 NEEDS_SOFTWARE_TOOLS ?= 1
 
 include ../common/make/quartus-version.mk
+include ../common/make/buildroot-host.mk
 
 PHASE6_RBF    := $(REPO_ROOT)/10_linux_led/de10_nano.rbf
 RBF_FILE      := $(PROJECT_DIR)/de10_nano.rbf
@@ -158,13 +159,13 @@ $(BUILDROOT_DIR)/Makefile:
 	rm -f $(BUILDROOT_TARBALL)
 
 buildroot-config: $(BUILDROOT_DIR)/Makefile
-	PATH="$(CLEAN_PATH)" $(MAKE) -C $(BUILDROOT_DIR) \
+	PATH="$(CLEAN_PATH)" $(MAKE) -C $(BUILDROOT_DIR) $(BUILDROOT_HOST) \
 	    BR2_EXTERNAL=$(BR2_EXTERNAL_DIR) de10_nano_defconfig
 
 buildroot: rbf buildroot-config
-	PATH="$(CLEAN_PATH)" $(MAKE) -C $(BUILDROOT_DIR) \
+	PATH="$(CLEAN_PATH)" $(MAKE) -C $(BUILDROOT_DIR) $(BUILDROOT_HOST) \
 	    fpga-led-dirclean fpga-mgr-load-dirclean led-server-dirclean
-	PATH="$(CLEAN_PATH)" $(MAKE) -C $(BUILDROOT_DIR)
+	PATH="$(CLEAN_PATH)" $(MAKE) -C $(BUILDROOT_DIR) $(BUILDROOT_HOST)
 
 sdcard: buildroot
 
