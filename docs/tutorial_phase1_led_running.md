@@ -25,8 +25,12 @@ By the end of this tutorial you will have:
 | Requirement | Details |
 |---|---|
 | **Phase 0 complete** | You have worked through [tutorial_phase0_led_blinking.md](tutorial_phase0_led_blinking.md) |
-| **Docker image** | `cvsoc/quartus:23.1` available locally |
+| **Quartus** | 25.1 on this computer, or the Docker image `cvsoc/quartus:23.1` ([Phase 0](tutorial_phase0_led_blinking.md)) |
 | **USB-Blaster bound** | `usbipd bind` run once in Windows (see Phase 0) |
+
+<!-- run: setup -->
+
+<!-- run: image -->
 
 ---
 
@@ -131,19 +135,16 @@ A single instantiation replaces the generate loop from Phase 0. The 8-bit `led_o
 
 ## Step 3 — Build the bitstream
 
-From the repository root in WSL2:
+From the root folder of the repository:
 
 ```bash
-docker run --rm -v $(pwd):/work cvsoc/quartus:23.1 \
-  bash -c "cd /work/01_led_running/quartus && make all"
+make -C 01_led_running/quartus all
 ```
 
 Expected output at the end:
 
 ```
-Info (332119): Timing requirements met.
-Info (144001): Generated bitstream file "de10_nano.sof"
-Info: Quartus Prime Shell was successful. 0 errors, N warnings
+Info (293000): Quartus Prime Full Compilation was successful. 0 errors, N warnings
 ```
 
 Verify the bitstream:
@@ -151,6 +152,8 @@ Verify the bitstream:
 ```bash
 ls -lh 01_led_running/quartus/de10_nano.sof
 ```
+
+<!-- run: build -->
 
 ---
 
@@ -162,6 +165,8 @@ Attach the USB-Blaster to WSL2 (skip if already attached from Phase 0):
 make usb-wsl -C 01_led_running/quartus USBIPD_BUSID=2-4
 ```
 
+<!-- run: usb -->
+
 Program the FPGA:
 
 ```bash
@@ -171,10 +176,14 @@ make program-sof -C 01_led_running/quartus USBIPD_BUSID=2-4
 Expected output:
 
 ```
-Info (209011): Successfully performed operation(s)
+Info (209007): Configuration succeeded -- 1 device(s) configured
 ```
 
+<!-- run: program -->
+
 **Observe the board:** A single lit LED should now shift from `LED[0]` to `LED[7]`, then wrap back to `LED[0]`, repeating every 8 seconds.
+
+<!-- run: observe -->
 
 ---
 
@@ -196,11 +205,14 @@ entity led_running is
 Rebuild and reprogram:
 
 ```bash
-docker run --rm -v $(pwd):/work cvsoc/quartus:23.1 \
-  bash -c "cd /work/01_led_running/quartus && make compile"
+make -C 01_led_running/quartus all
 
 make program-sof -C 01_led_running/quartus USBIPD_BUSID=2-4
 ```
+
+<!-- run: build -->
+
+<!-- run: program -->
 
 ### Reverse the direction
 

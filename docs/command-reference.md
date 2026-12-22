@@ -168,6 +168,14 @@ make program-sof USBIPD_BUSID=3-1 -C 04_nios2_led/quartus
 
 ### Enumerate the JTAG chain
 
+From any project with a `quartus/Makefile` (attaches the USB-Blaster on WSL2 and uses the local or the Docker Quartus):
+
+```bash
+make jtag-chain -C 00_led_blinking/quartus USBIPD_BUSID=2-4
+```
+
+The same by hand, in Docker:
+
 ```bash
 docker run --rm --privileged \
   -v $(pwd)/common/docker/uname_shim.sh:/usr/local/bin/uname:ro \
@@ -341,24 +349,14 @@ make app ARM_CC=arm-linux-gnueabihf-gcc-6
 
 ---
 
-### `make setup`
+### The tools image
 
-*(HPS phases: 05, 07, 09 only)*
+*(HPS phases: 05, 07, 09, 14, 15; server cross-compiles in 11, 16, 17)*
 
-Installs the ARM cross-compiler inside the Docker container from the Debian 9 snapshot archive. Only needed once per fresh container session.
-
-```bash
-echo "deb http://snapshot.debian.org/archive/debian/20220622T000000Z stretch main" \
-  > /etc/apt/sources.list
-apt-get update -o Acquire::Check-Valid-Until=false -qq
-apt-get install -y -o Acquire::Check-Valid-Until=false \
-  gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf
-```
-
-Phase 09 also installs the GDB for ARM:
+The ARM compiler and `arm-none-eabi-gdb` are in the Docker image `cvsoc/tools:1.0`. The Makefiles start it themselves. Build it once:
 
 ```bash
-apt-get install -y -o Acquire::Check-Valid-Until=false gdb-arm-none-eabi
+make -C workbench tools-image
 ```
 
 ---

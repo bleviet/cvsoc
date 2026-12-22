@@ -55,8 +55,10 @@ flowchart LR
 |---|---|
 | **Phase 6 & 7 complete** | `10_linux_led/de10_nano.rbf` bitstream available; familiarity with [`11_ethernet_hps_led`](tutorial_phase7_ethernet.md) |
 | **Host tools** | `make`, `gcc`, `python3` (standard library only — zero `pip` packages required!) |
-| **Docker (optional)** | `cvsoc/tools:1.0` or `arm-linux-gnueabihf-gcc` for `make server-cross` |
+| **Tools image (optional)** | The Docker image `cvsoc/tools:1.0` (`make -C workbench tools-image`) or an installed `arm-linux-gnueabihf-gcc`, for `make server-cross` |
 | **Board (optional for sim)** | Terasic DE10-Nano (`5CSEBA6U23I7`); all steps can also be run locally using `--sim` mode! |
+
+<!-- run: setup -->
 
 ---
 
@@ -95,12 +97,16 @@ Ran 8 tests in 0.16s
 OK
 ```
 
+<!-- run: test -->
+
 Now run `make compare` to inspect the side-by-side wire comparison between Phase 7 (`11_ethernet_hps_led`) and Phase 11 (`17_opcua_hps_led`):
 
 🖥️ **Host**
 ```bash
 make compare
 ```
+
+<!-- run: compare -->
 
 ```text
 ==================================================================================================
@@ -122,8 +128,10 @@ Phase 11 OPC UA PubSub UADP (17_opcua_hps_led)    UDP :4841 (UADP)      0B    24
 ## Step 2 — Explore the OPC UA Server & Address Space Hands-On
 
 You can run the hands-on walkthrough below against **either**:
-- **Local Simulation (`HOST=127.0.0.1`):** Start `./software/opcua_server/led_opcua_server --sim` in one terminal, or
-- **Your Physical DE10-Nano (`HOST=192.168.1.100` or `HOST=fe80::...%eth0`):** Cross-compile with `make server-cross` and copy `software/opcua_server/led_opcua_server` to the board (or boot the full SD card image from `make buildroot`).
+- **Local Simulation (`HOST=127.0.0.1`):** Run `make sim` in one terminal, or
+- **Your Physical DE10-Nano (`HOST=192.168.1.100` or `HOST=fe80::...%eth0`):** Install the server with `make deploy-server HOST=<board-ip>` (or boot the full SD card image from `make buildroot`).
+
+<!-- run: sim -->
 
 ### 2.1 Dynamic Discovery (`Browse` Service `527`) — Zero `.proto` Schema Needed!
 
@@ -135,6 +143,8 @@ With OPC UA, ask the server to describe its own hardware tree using `browse`:
 ```bash
 make browse HOST=127.0.0.1
 ```
+
+<!-- run: browse -->
 
 Output:
 
@@ -184,6 +194,8 @@ Output:
 Write fpga.led_pattern <- 0xA5: Good (0x00000000) | LED Register = 0xA5 (●○●○○●○●)
 ```
 
+<!-- run: write -->
+
 Now toggle a **single LED bit** (`LED[1]`) without touching the other 7 LEDs:
 
 🖥️ **Host**
@@ -203,6 +215,8 @@ Invoke the `fpga.invert_pattern` RPC Method node on the board:
 ```bash
 make call HOST=127.0.0.1
 ```
+
+<!-- run: call -->
 
 ```text
 Call fpga.invert_pattern() -> Good (0x00000000) | Output LED = 0x58
@@ -225,6 +239,10 @@ make write HOST=127.0.0.1 VAL=0xAA
 make write HOST=127.0.0.1 VAL=0x55
 ```
 
+<!-- run: subscribe -->
+
+<!-- run: write -->
+
 Terminal 1 immediately receives the server-pushed `DataChangeNotification` chunks without polling:
 
 ```text
@@ -243,6 +261,8 @@ Listen for the connectionless 24-byte UADP frames emitted periodically by `led_o
 make pubsub-listen
 ```
 
+<!-- run: pubsub -->
+
 ```text
 Listening for OPC UA Part 14 UADP frames on UDP port 4841...
   [1/3] From 127.0.0.1:49812 (24 B) | PubId=0x000A WriterId=1 Seq=14 | LED=0x55 OpCount=4 Uptime=14s
@@ -254,17 +274,23 @@ Listening for OPC UA Part 14 UADP frames on UDP port 4841...
 
 ## Step 3 — Deploy to the Physical DE10-Nano
 
-You can deploy `led_opcua_server` onto an existing Phase 6 / Phase 7 Linux boot on your DE10-Nano in seconds, or build a dedicated Buildroot SD card image where `S40led_opcua_server` starts automatically at boot.
+You can deploy `led_opcua_server` onto a DE10-Nano that runs the Linux of Phase 7 in seconds, or build a dedicated Buildroot SD card image where `S40led_opcua_server` starts automatically at boot.
 
-### Option A: Rapid Iteration on a Running Board (`make server-cross` + `scp`)
+### Option A: Rapid Iteration on a Running Board (`make deploy-server`)
 
 🖥️ **Host**
 ```bash
 cd 17_opcua_hps_led
-make server-cross
-scp software/opcua_server/led_opcua_server root@<board-ip>:/usr/bin/
-ssh root@<board-ip> 'led_opcua_server &'
+make deploy-server HOST=<board-ip>
 ```
+
+This compiles the server, copies it to the board over SSH and starts it. Your SSH key must be on the board, see [Phase 7](tutorial_phase7_ethernet.md#step-6--set-up-ssh).
+
+<!-- run: tools -->
+
+<!-- run: cross -->
+
+<!-- run: deploy -->
 
 Then run any command from your PC against `<board-ip>` (IPv4 or IPv6 link-local `fe80::...%iface`):
 
@@ -274,6 +300,10 @@ make browse HOST=<board-ip>
 make write  HOST=<board-ip> VAL=0xA5
 ```
 
+<!-- run: browse-board -->
+
+<!-- run: write-board -->
+
 ### Option B: Full Bootable SD Card Image (`make buildroot`)
 
 🖥️ **Host**
@@ -282,6 +312,12 @@ cd 17_opcua_hps_led
 make all
 make flash SDCARD=/dev/sdX
 ```
+
+<!-- run: rbf -->
+
+<!-- run: linux -->
+
+<!-- run: card -->
 
 When the DE10-Nano boots:
 1. `/etc/init.d/S30fpga_load` loads `/lib/firmware/de10_nano.rbf` into the Cyclone V FPGA via `fpga_mgr_load.ko`.

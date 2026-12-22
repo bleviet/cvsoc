@@ -30,19 +30,19 @@ Think of Zephyr more like the bare-metal programs you wrote in earlier phases (P
 
 ## Do I need to unplug the SD card when flashing Zephyr via JTAG?
 
-No, you **do not** need to unplug the SD card. Both scenarios (leaving it in or taking it out) work perfectly fine.
+No. Leave it in: `make flash` needs the U-Boot on it.
 
 Here is why:
 
-1. **JTAG has ultimate control:** When you run `make flash` (or `west flash`), your computer communicates with the board via the USB-Blaster II (JTAG) cable. JTAG is a hardware-level debugging interface that has the power to instantly halt the processor, no matter what it is currently doing.
-2. **Bypassing the SD Card:** Even if your board powers on and starts booting Linux from the SD card, the moment OpenOCD connects via JTAG, it pauses the ARM processor. It then forces the processor to run the Preloader (U-Boot SPL), and finally loads and executes your Zephyr `.elf` application directly from RAM.
+1. **JTAG has ultimate control:** When you run `make flash`, your computer communicates with the board via the USB-Blaster II (JTAG) cable. JTAG is a hardware-level debugging interface that has the power to instantly halt the processor, no matter what it is currently doing.
+2. **U-Boot prepares the DDR3:** `make flash` restarts the processor. U-Boot starts from the SD card and sets up the DDR3 memory. Then OpenOCD halts it, before Linux starts, and loads Zephyr directly into the RAM.
 3. **Execution in RAM:** The entire Zephyr OS and your application live entirely in the board's volatile RAM. It never interacts with or tries to read from the SD card.
 
-**What happens if you leave it in?**
-When you turn the board on, it will boot Linux. Then, the moment you run `make flash` from your computer, Linux will be instantly frozen and overwritten in memory by your Zephyr application. 
+**What happens to Linux?**
+It ends when you run `make flash`. The SD card is only read. After the next power-up, the board boots Linux again.
 
-**What happens if you take it out?**
-When you turn the board on, the boot process will fail (because there is no SD card), and the board will just sit idle. When you run `make flash`, JTAG will connect to the idle processor, load Zephyr into RAM, and run it. 
+**What happens if you take the card out?**
+Nobody sets up the DDR3, so `make flash` stops with an error message.
 
 Leaving the SD card plugged in is entirely safe and often more convenient so you don't lose it!
 
@@ -55,17 +55,7 @@ The tutorial previously instructed downloading the U-Boot SPL from a `rocketboar
 ### Where does the SPL come from?
 1. **Phase 3/5 (Bare-metal HPS):** In the bare-metal phases, the code ran directly from the HPS On-Chip RAM (OCRAM). Because it ran from OCRAM, it didn't strictly require the DDR memory controller to be initialized by an SPL before loading the application via JTAG.
 2. **Phase 6 (Embedded Linux):** Here is where the SPL gets built. The Buildroot toolchain in the `10_linux_led` phase downloads the U-Boot source code and compiles both the full U-Boot bootloader and the **U-Boot SPL (preloader)** specifically configured for the Cyclone V. 
-3. **Phase 8 (Zephyr):** Zephyr is loaded into and runs from the **DDR memory**. Because of this, OpenOCD *must* load an SPL into OCRAM first to initialize the DDR memory controller before it can load Zephyr into the DDR RAM.
+3. **Phase 8 (Zephyr):** Zephyr is loaded into and runs from the **DDR memory**. Because of this, the SPL *must* run first, to initialize the DDR memory controller.
 
 ### How to use your built SPL
-Instead of relying on a downloaded archive, you can just use the U-Boot SPL you compiled yourself in Phase 6.
-
-Copy the `u-boot-spl` ELF binary directly from your `10_linux_led` build output into the Zephyr support directory:
-
-```bash
-# In the 12_zephyr_led project directory:
-cp ../10_linux_led/buildroot-2024.11.1/output/build/uboot-2024.07/spl/u-boot-spl \
-   zephyr/boards/intel/socfpga_std/cyclonev_socdk/support/
-```
-
-This is a much better approach than downloading a pre-built binary, as it ties the whole tutorial series together and shows exactly where the preloader comes from! You can then continue with `make flash` (or `west flash`) as expected.
+It is part of the SD card image of Phase 6. With that card in the slot, `make flash` uses it automatically: there is no file to copy.

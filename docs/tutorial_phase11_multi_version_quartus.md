@@ -398,7 +398,7 @@ make all
 The Docker fallback image is not pulled. Build it first:
 
 ```bash
-docker build -t cvsoc/quartus:23.1 common/docker/
+make -C workbench quartus-image
 ```
 
 ### Nios V `make bsp app` fails with a toolchain error

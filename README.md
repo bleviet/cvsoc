@@ -28,6 +28,9 @@ All documentation in this repository follows the **[Diátaxis Framework](docs/RE
 | **Phase 10:**<br/>Network OTA Update | `16_field_update/` | • [Phase 10: Network Field Update & Rollback](16_field_update/doc/README.md) | [Atomic A/B Field Updates, Live FPGA Hot-Swap & Automatic Rollback](docs/explanation_phase10_ota_field_update_and_rollback.md) | • [Create & Test OTA Firmware Bundles](docs/howto_create_and_test_ota_firmware_bundles.md) |
 | **Phase 11:**<br/>Industrial IIoT & OPC UA | `17_opcua_hps_led/` | • [Phase 11: Industrial OPC UA (`opc.tcp` & PubSub)](docs/tutorial_phase11_opcua_industrial.md)<br/>• [17: OPC UA Project Overview](17_opcua_hps_led/doc/README.md) | [OPC UA Architecture, `opc.tcp` Framing, UADP PubSub & Comparison to `11_ethernet_hps_led`](docs/explanation_phase11_opcua_and_protocol_comparison.md) | • [Extend OPC UA Address Space & PubSub (vs. Protobuf)](docs/howto_extend_opcua_address_space_and_pubsub.md)<br/>• [Remote Lab Access via SSH Jump Host](docs/howto_remote_hardware_lab_access_via_ssh_jump_host.md) |
 
+### ▶️ Run the tutorials from the browser
+`make -C workbench` opens the documentation on your computer with a **Run** button at each command: build, connect, program the board, with live output and your progress, for Phases 0 to 11. See [`workbench/README.md`](workbench/README.md).
+
 ### 📖 Reference Documents
 - [**Command Reference**](docs/command-reference.md) — Complete CLI cheat sheet for Quartus, Platform Designer, Nios II/V, ARM HPS, Buildroot, and Zephyr
 - [**Project Dependencies**](docs/project_dependencies.md) — Explicit binary and conceptual dependency graph across all project directories

@@ -17,7 +17,7 @@ By the end of this tutorial you will be able to, from a single terminal in WSL2:
 - **Load and run the HPS bare-metal application** (`05_hps_led`) into ARM OCRAM via JTAG
 - **Understand why** each tool must run where it does, so you can troubleshoot confidently
 
-The entire workflow — FPGA programming, firmware loading, and debugging — runs inside the `cvsoc/quartus:23.1` Docker container. You do not need Quartus installed on Windows or any Windows-side tools. A single `make program-sof` followed by `make download-elf` is all that is required after attaching the USB-Blaster to WSL2 once per session.
+FPGA programming and the Nios II tools run in Quartus, either installed on this computer or in the Docker container `cvsoc/quartus:23.1`. The ARM processor is reached with OpenOCD on this computer. You do not need Quartus installed on Windows. A single `make program-sof` followed by `make download-elf` is all that is required after attaching the USB-Blaster to WSL2 once per session.
 
 > **Need the Windows programmer instead?** See [How-to: Program the DE10-Nano from Windows when working in WSL2](howto_windows_wsl2_programmer.md).
 
@@ -32,7 +32,8 @@ This tutorial walks you through the full workflow, step by step.
 | **Board** | Terasic DE10-Nano connected via USB (USB-Blaster II built-in) |
 | **Built files** | `04_nios2_led/quartus/de10_nano.sof` and/or `05_hps_led/quartus/de10_nano.sof` |
 | **Built ELFs** | `04_nios2_led/software/app/nios2_led.elf` and/or `05_hps_led/software/app/hps_led.elf` |
-| **Docker** | `cvsoc/quartus:23.1` image available locally (includes `quartus_pgm`, `jtagd`, `nios2-download`, `openocd`) |
+| **Quartus** | 25.1 on this computer, or the Docker image `cvsoc/quartus:23.1` (`quartus_pgm`, `jtagd`; only 23.1 has `nios2-download`) |
+| **OpenOCD** | `sudo apt install openocd` |
 | **usbipd-win** | Installed on Windows (see Step 1) |
 | **Repository** | `git clone` of `bleviet/cvsoc` with Phases 2 and 3 complete |
 
@@ -47,33 +48,38 @@ ls 05_hps_led/software/app/hps_led.elf
 ls 05_hps_led/software/app/hps_led.bin   # raw binary needed for OCRAM loading
 ```
 
+<!-- run: setup -->
+
+<!-- run: image -->
+
 ---
 
 ## The toolchain in two minutes
 
 Understanding how the tools connect saves you debugging time later.
 
-### Everything runs in Docker
+### Which tool reaches what
 
 ```mermaid
 flowchart TD
     subgraph WSL2 [WSL2 kernel <br/> shared with Docker containers]
         direction LR
-        subgraph DOCKER [Docker container <br/> cvsoc/quartus:23.1]
+        subgraph DOCKER [Quartus, installed or in Docker <br/> jtagd]
             direction TB
             PGM[quartus_pgm <br/> FPGA bitstream]
             NIOS[nios2-download <br/> Nios II ELF]
-            OOCD[openocd jtagd <br/> HPS binary]
         end
         
         subgraph SHELL [WSL2 shell]
+            OOCD[openocd <br/> HPS binary]
             USBIPD[usbipd attach/detach]
         end
     end
     
     BOARD[DE10-Nano <br/> JTAG chain]
     
-    DOCKER -->|USB-Blaster II <br/> via --privileged + /dev/bus/usb| BOARD
+    DOCKER -->|USB-Blaster II <br/> in Docker: --privileged + /dev/bus/usb| BOARD
+    OOCD -->|USB-Blaster II| BOARD
 ```
 
 ### One cable, always in WSL2
@@ -82,7 +88,7 @@ The USB-Blaster II is attached to WSL2 via `usbipd-win` at the start of a sessio
 
 ### Why jtagd must start first
 
-`quartus_pgm` and Intel's `openocd` both rely on `jtagd` — the Altera JTAG daemon — to locate and communicate with the USB-Blaster. The `program-sof` and `download-elf` targets start `jtagd` inside the container automatically before any programming or loading command runs.
+`quartus_pgm` and `nios2-download` rely on `jtagd` — the Altera JTAG daemon — to locate and communicate with the USB-Blaster. The Makefile targets start it before the command and stop it afterwards, because it keeps the USB-Blaster to itself.
 
 ### Why nios2-download cannot run bare in Docker
 
@@ -90,9 +96,9 @@ The `nios2-download` shell script shipped with Nios II EDS checks the Linux kern
 
 The fix is `common/docker/uname_shim.sh`: a tiny `uname` wrapper that strips `microsoft` from the version string. It is bind-mounted over `/usr/local/bin/uname` at container start, taking priority over `/bin/uname`.
 
-### Why Intel's OpenOCD uses aji_client, not usb_blaster
+### Why OpenOCD does not use jtagd
 
-The `openocd` binary bundled with `cvsoc/quartus:23.1` is Intel's own build. It does not include the generic `usb_blaster` driver. Instead it exposes only `aji_client` — an interface that speaks to a running `jtagd` over a local socket. The `make download-elf` target for Phase 3 therefore starts `jtagd` first, waits for it to initialise, then runs `openocd`.
+Quartus brings its own OpenOCD, which reaches the USB-Blaster only through `jtagd` (interface `aji_client`). The targets for the ARM processor restart the HPS first, so that they also work while Linux runs from an SD card. The JTAG chain is interrupted for a moment then, and `jtagd` does not recover from that. The OpenOCD package of your Linux distribution has its own driver for the USB-Blaster II (`usb_blaster` with `ublast2`) and does. The Makefiles use that one; `HPS_OPENOCD` in `common/make/quartus-version.mk` holds the command.
 
 ---
 
@@ -131,11 +137,10 @@ export USBIPD_BUSID=2-4
 make usb-wsl -C 04_nios2_led/quartus
 ```
 
-After attaching, verify Docker can see the USB-Blaster:
+After attaching, check that the JTAG chain is visible:
 
 ```bash
-docker run --rm --privileged -v /dev/bus/usb:/dev/bus/usb cvsoc/quartus:23.1 \
-  bash -c 'jtagd && sleep 2 && jtagconfig'
+make jtag-chain -C 05_hps_led/quartus
 ```
 
 Expected output:
@@ -145,7 +150,11 @@ Expected output:
   02D020DD   5CSEBA6(.|ES)/5CSEMA6/..
 ```
 
-If `jtagconfig` shows "No JTAG hardware available", the USB-Blaster is not yet attached — see [Troubleshooting](#troubleshooting).
+If it shows "No JTAG hardware available", the USB-Blaster is not yet attached — see [Troubleshooting](#troubleshooting).
+
+<!-- run: usb -->
+
+<!-- run: jtag -->
 
 ---
 
@@ -164,7 +173,7 @@ The `jtagconfig` utility reports the devices visible on the JTAG scan chain. You
 
 ## Step 3 — Program the FPGA
 
-`quartus_pgm` runs inside the `cvsoc/quartus:23.1` Docker container. The Makefile starts `jtagd`, waits for it to initialise, then calls `quartus_pgm`.
+The Makefile starts `jtagd`, waits for it to initialise, then calls `quartus_pgm`. For an HPS design it stops the ARM processor first.
 
 ```bash
 # For Phase 2 (Nios II LED)
@@ -177,11 +186,9 @@ make program-sof -C 05_hps_led/quartus
 Expected output:
 
 ```
-Info (213045): Use File /work/04_nios2_led/quartus/de10_nano.sof for device 2
-Info (209060): Started Programmer operation at ...
 Info (209016): Configuring device index 2
+Info (209007): Configuration succeeded -- 1 device(s) configured
 Info (209011): Successfully performed operation(s)
-Info (209061): Ended Programmer operation at ...
 ```
 
 The FPGA is now configured. The `CONF_DONE` LED on the DE10-Nano should be lit.
@@ -193,6 +200,19 @@ The FPGA is now configured. The `CONF_DONE` LED on the DE10-Nano should be lit.
 ## Step 4 — Load and run the Nios II application (04_nios2_led)
 
 ### 4.1 Download and start the ELF
+
+Program the FPGA with the Phase 2 design, then load the program:
+
+```bash
+make program-sof -C 04_nios2_led/quartus
+make download-elf -C 04_nios2_led/quartus
+```
+
+<!-- run: build04 -->
+
+<!-- run: program04 -->
+
+<!-- run: download04 -->
 
 Expected output:
 
@@ -217,11 +237,13 @@ make terminal -C 04_nios2_led/quartus
 # Press Ctrl-C to exit
 ```
 
+<!-- run: terminal04 -->
+
 ---
 
 ## Step 5 — Load and run the HPS bare-metal application (05_hps_led)
 
-This step uses Intel's OpenOCD (inside Docker) with the `aji_client` interface.
+This step uses OpenOCD.
 
 > **Note:** The FPGA must already be programmed (Step 3) before loading the HPS application. The HPS firmware drives LEDs through the Lightweight HPS-to-FPGA bridge — the LED PIO peripheral lives in the FPGA fabric, so the bitstream must be present.
 
@@ -230,19 +252,28 @@ This step uses Intel's OpenOCD (inside Docker) with the `aji_client` interface.
 The Makefile automatically ensures the USB-Blaster is attached to WSL2.
 
 ```bash
+make program-sof -C 05_hps_led/quartus
 make download-elf -C 05_hps_led/quartus
 ```
+
+<!-- run: tools -->
+
+<!-- run: build05 -->
+
+<!-- run: program05 -->
+
+<!-- run: download05 -->
 
 Expected output (abbreviated):
 
 ```
-Info : Cable 1: hw_name=DE-SoC, port=1-1
-Info : JTAG tap: fpgasoc.cpu tap/device found: 0x4ba00477
+Info : Altera USB-Blaster II found (Firm. rev. = 1.42)
 Info : JTAG tap: fpgasoc.fpga.tap tap/device found: 0x02d020dd
-Info : fpgasoc.cpu.0: hardware has 6 breakpoints, 4 watchpoints
-target halted in ARM state due to debug-request, current mode: Supervisor
-444 bytes written at address 0xffff0000
-downloaded 444 bytes in 0.168118s (2.579 KiB/s)
+Info : JTAG tap: fpgasoc.cpu tap/device found: 0x4ba00477
+Restarting the HPS (a running Linux ends here)...
+target halted in Thumb state due to debug-request, current mode: Supervisor
+556 bytes written at address 0xffff0000
+downloaded 556 bytes in 0.202399s (2.683 KiB/s)
 shutdown command invoked
 Done: HPS LED application is running.
 ```
@@ -263,12 +294,12 @@ flowchart TD
     subgraph SESSION [For each development session]
         direction TB
         S0["0. Attach USB --> make usb-wsl <br/> (once per session)"]
-        S1["1. Build --> make compile / make app <br/> (inside Docker)"]
+        S1["1. Build --> make all"]
         
-        subgraph RUN [2. Program + run <br/> all inside Docker, USB stays in WSL2]
+        subgraph RUN [2. Program + run <br/> USB stays in WSL2]
             direction TB
-            P["make program-sof <br/> programs FPGA via Docker quartus_pgm"]
-            D["make download-elf <br/> loads ELF/BIN via Docker tools"]
+            P["make program-sof <br/> programs the FPGA"]
+            D["make download-elf <br/> loads and starts the software"]
         end
         
         S0 --> S1
@@ -281,9 +312,9 @@ Quick-reference table:
 | Target | USB requirement | What it does |
 |---|---|---|
 | `usb-wsl` | — | Attaches USB-Blaster to WSL2 (`usbipd attach`) |
-| `program-sof` | Attached to WSL2 | Programs FPGA via `quartus_pgm` in Docker |
-| `download-elf` (Nios II) | Attached to WSL2 | Loads ELF via `nios2-download` in Docker |
-| `download-elf` (HPS) | Attached to WSL2 | Loads binary via OpenOCD in Docker |
+| `program-sof` | Attached to WSL2 | Programs the FPGA with `quartus_pgm` |
+| `download-elf` (Nios II) | Attached to WSL2 | Loads the ELF with `nios2-download` |
+| `download-elf` (HPS) | Attached to WSL2 | Restarts the HPS and loads the binary with OpenOCD |
 | `terminal` (Nios II) | Attached to WSL2 | Opens JTAG UART console |
 
 Override the bus ID if yours differs from `2-4`:
@@ -307,8 +338,7 @@ make usb-wsl -C 04_nios2_led/quartus USBIPD_BUSID=2-4
 Then verify:
 
 ```bash
-docker run --rm --privileged -v /dev/bus/usb:/dev/bus/usb cvsoc/quartus:23.1 \
-  bash -c 'jtagd && sleep 2 && jtagconfig'
+make jtag-chain -C 05_hps_led/quartus
 ```
 
 ### `quartus_pgm` reports "No device detected" inside Docker
@@ -354,7 +384,7 @@ You are passing an ELF to OpenOCD's `load_image` instead of the raw binary. The 
 
 ```bash
 grep load_image 05_hps_led/quartus/Makefile
-# Expected: load_image /work/05_hps_led/software/app/hps_led.bin 0xFFFF0000 bin
+# Expected: load_image $(APP_BIN) 0xFFFF0000 bin
 ```
 
 If `hps_led.bin` is missing, rebuild the software:
@@ -364,13 +394,13 @@ make app -C 05_hps_led/quartus
 ls 05_hps_led/software/app/hps_led.bin
 ```
 
-### OpenOCD exits immediately with "usb_blaster not found"
+### OpenOCD reports "unable to claim interface"
 
-The `cvsoc/quartus:23.1` OpenOCD build supports only `aji_client`. The `de10_nano_hps.cfg` configuration uses `aji_client` by default — if this error appears, the config was edited. Restore it:
+Another program holds the USB-Blaster, usually a `jtagd` that was left behind. Stop it with `pkill jtagd`, and close other JTAG terminals and GDB servers.
 
-```bash
-git checkout 05_hps_led/scripts/de10_nano_hps.cfg
-```
+### OpenOCD reports "The HPS bus hangs"
+
+The FPGA was configured while software was using the HPS-to-FPGA bridge. Only a power cycle helps: unplug the power of the board for a few seconds, then run `make program-sof` and `make download-elf` again. `make program-sof` of the HPS projects prevents this by stopping the processor first.
 
 ### `usbipd.exe attach` reports the device is "not shared"
 

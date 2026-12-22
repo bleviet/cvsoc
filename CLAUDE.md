@@ -20,7 +20,7 @@ There is no top-level build. Every project is built from its own Makefile, and a
 
 Docker images (build once):
 ```
-docker build -t cvsoc/quartus:23.1 common/docker/
+make -C workbench quartus-image
 docker build -t cvsoc/tools:1.0 -f common/docker/Dockerfile.tools common/docker/
 ```
 `.devcontainer/` uses `cvsoc/quartus:23.1` with USB passthrough and the `uname_shim.sh` override.
@@ -43,7 +43,7 @@ docker build -t cvsoc/tools:1.0 -f common/docker/Dockerfile.tools common/docker/
 Later phases reuse artifacts from earlier ones (full table in `docs/project_dependencies.md`):
 - `10_linux_led` turns the `05_hps_led` `.sof` into `de10_nano.rbf`. `11`, `16` and `17` copy that `.rbf` with `make rbf`, which triggers `make -C ../10_linux_led rbf` if it is missing.
 - `08_nios2_debug` reuses the `.sof` and BSP from `06_nios2_interrupts`. `09_hps_debug` reuses the `.sof` from `07_hps_interrupts`.
-- `12_zephyr_led` needs the U-Boot SPL built by Buildroot in `10_linux_led`.
+- `12_zephyr_led` needs an SD card with the U-Boot of `10_linux_led` (or a later Linux phase) in the board: it sets up the DDR3 before `make flash`.
 - `common/ip/power_on_reset/` is shared VHDL IP. `common/software/niosv_shell/` holds the header-only C++ Nios V register shell.
 
 ## Tests (no board required)

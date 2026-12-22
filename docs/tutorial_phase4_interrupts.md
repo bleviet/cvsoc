@@ -72,19 +72,22 @@ Every step — hardware generation, bitstream compilation, and firmware build �
 
 | Requirement | Details |
 |---|---|
-| **Docker** | `cvsoc/quartus:23.1` image available locally |
+| **Quartus** | Part A (Nios II): 23.1, for example the Docker image `cvsoc/quartus:23.1`. Part B (HPS): 23.1 or 25.1 |
+| **Tools image** | Part B: the Docker image `cvsoc/tools:1.0` (`make -C workbench tools-image`) |
+| **OpenOCD** | Part B: `sudo apt install openocd` |
 | **Repository** | `git clone` of `bleviet/cvsoc`; phases 0–3 already working |
 | **Phase 2** | Nios II Platform Designer flow, HAL BSP generation understood |
 | **Phase 3** | HPS bare-metal startup, LW H2F bridge, OCRAM execution understood |
 | **Board** | Terasic DE10-Nano (Cyclone V `5CSEBA6U23I7`) |
 | **JTAG cable** | USB-Blaster (built in on the DE10-Nano) |
 
-Verify the Docker image is present before continuing:
+Run all commands of this page in the root folder of the repository. Each Makefile finds Quartus itself: on this computer or in Docker.
 
-```bash
-docker images | grep cvsoc/quartus
-# Expected: cvsoc/quartus   23.1   ...
-```
+<!-- run: setup -->
+
+<!-- run: image -->
+
+<!-- run: tools -->
 
 ---
 
@@ -281,10 +284,7 @@ The push-buttons are active-LOW on the DE10-Nano. The PIO is configured to captu
 ### Step A3 — Build the hardware
 
 ```bash
-docker run --rm \
-  -v /path/to/cvsoc:/work \
-  cvsoc/quartus:23.1 \
-  bash -c "cd /work/06_nios2_interrupts/quartus && make all"
+make -C 06_nios2_interrupts/quartus all
 ```
 
 `make all` runs the full sequence: `qsys` → `project` → `compile` → `bsp` → `app`.
@@ -304,6 +304,8 @@ nios2-elf-size nios2_interrupts.elf
    text    data     bss     dec     hex filename
    2176       4      12    2192     890 nios2_interrupts.elf
 ```
+
+<!-- run: build06 -->
 
 ---
 
@@ -374,18 +376,20 @@ int main(void)
 **Program the FPGA:**
 
 ```bash
-# On the host (adjust the .sof path as needed)
-quartus_pgm -m jtag -o "p;06_nios2_interrupts/quartus/output_files/de10_nano.sof@2"
+make -C 06_nios2_interrupts/quartus program-sof
 ```
+
+<!-- run: usb -->
+
+<!-- run: program06 -->
 
 **Download the ELF and start the processor:**
 
 ```bash
-docker run --rm --privileged \
-  -v /path/to/cvsoc:/work \
-  cvsoc/quartus:23.1 \
-  nios2-download -g /work/06_nios2_interrupts/software/app/nios2_interrupts.elf
+make -C 06_nios2_interrupts/quartus download-elf
 ```
+
+<!-- run: download06 -->
 
 **Expected behaviour:**
 
@@ -393,6 +397,8 @@ docker run --rm --privileged \
 - Pressing **KEY[0]** barrel-rotates the LED pattern one position to the left on each press.
 - Pressing **KEY[1]** increments a counter; the lower 8 bits of the count are shown on the LEDs.
 - The main loop runs continuously; there is no polling delay, so the LED display updates instantly.
+
+<!-- run: observe06 -->
 
 ---
 
@@ -535,20 +541,17 @@ hps_system_inst : hps_system
 ### Step B3 — Build the hardware
 
 ```bash
-docker run --rm \
-  -v /path/to/cvsoc:/work \
-  cvsoc/quartus:23.1 \
-  bash -c "cd /work/07_hps_interrupts/quartus && make all"
+make -C 07_hps_interrupts/quartus all
 ```
 
-The HPS project requires a **two-pass compile** because the HPS pin assignments are derived from the first pass's fitter output:
+The HPS project requires a **two-pass compile** because the script that assigns the DDR3 pins needs the netlist of a first synthesis run:
 
 | Step | Target | Tool | Output |
 |---|---|---|---|
 | 1 | `qsys` | `qsys-script` + `qsys-generate` + `patch_oct.py` | `qsys/hps_system/synthesis/` |
 | 2 | `project` | `quartus_sh -t` | `.qpf`, `.qsf` |
-| 3 | `compile1` | `quartus_sh --flow compile` | `.sof` (pass 1, no HPS pin data) |
-| 4 | `compile2` | `quartus_sh --flow compile` | `de10_nano.sof` (pass 2, with HPS pin data) |
+| 3 | `compile`, pass 1 | `quartus_map`, then `hps_sdram_p0_pin_assignments.tcl` in `quartus_sta` | DDR3 pin assignments in the `.qsf` |
+| 4 | `compile`, pass 2 | `quartus_map`, `quartus_fit`, `quartus_asm`, `quartus_sta` | `de10_nano.sof` |
 | 5 | `app` | `arm-linux-gnueabihf-gcc` | `hps_interrupts.elf`, `hps_interrupts.bin` |
 
 Expected application size:
@@ -558,6 +561,8 @@ arm-linux-gnueabihf-size hps_interrupts.elf
    text    data     bss     dec     hex filename
     598       4       8     610     262 hps_interrupts.elf
 ```
+
+<!-- run: build07 -->
 
 ---
 
@@ -735,23 +740,26 @@ void main(void)
 **Program the FPGA:**
 
 ```bash
-quartus_pgm -m jtag -o "p;07_hps_interrupts/quartus/output_files/de10_nano.sof@2"
+make -C 07_hps_interrupts/quartus program-sof
 ```
 
-The `@2` suffix selects device 2 in the JTAG chain (device 1 is the HPS ARM DAP; device 2 is the Cyclone V FPGA).
+<!-- run: program07 -->
+
+This runs `quartus_pgm -m jtag -o "p;…/de10_nano.sof@2"`. The `@2` suffix selects device 2 in the JTAG chain (device 1 is the HPS ARM DAP; device 2 is the Cyclone V FPGA).
 
 **Load the ARM binary and run:**
 
 ```bash
-docker run --rm --privileged \
-  -v /path/to/cvsoc:/work \
-  cvsoc/quartus:23.1 \
-  openocd \
-    -f /work/07_hps_interrupts/scripts/de10_nano_hps.cfg \
-    -c "init; halt" \
-    -c "load_image /work/07_hps_interrupts/software/app/hps_interrupts.bin 0xFFFF0000 bin" \
-    -c "resume 0xFFFF0000" \
-    -c "exit"
+make -C 07_hps_interrupts/quartus download-elf
+```
+
+<!-- run: download07 -->
+
+This starts OpenOCD, which restarts the HPS, halts it early in its boot and runs these commands:
+
+```tcl
+load_image software/app/hps_interrupts.bin 0xFFFF0000 bin
+resume 0xFFFF0000
 ```
 
 `load_image` with the `bin` format loads the flat binary directly into OCRAM at `0xFFFF0000`. `resume 0xFFFF0000` releases the CPU and sets the PC to the OCRAM base where `_vectors` and then `_start` reside.
@@ -762,6 +770,8 @@ docker run --rm --privileged \
 - Pressing **KEY[0]** barrel-rotates the LED pattern left.
 - Pressing **KEY[1]** increments a counter and displays the lower 8 bits.
 - The watchdog is continuously kicked from the main loop; the board does not reset on its own.
+
+<!-- run: observe07 -->
 
 ---
 
@@ -805,16 +815,12 @@ ldmfd sp!, {r0-r3, r12, pc}^   /* correct */
 pop   {r0-r3, r12, pc}^        /* rejected by GNU as */
 ```
 
-### `apt-get` fails inside Docker on the HPS project
+### `Unable to find image 'cvsoc/tools:1.0'`
 
-The `cvsoc/quartus:23.1` container is based on Debian Stretch (EOL). The default `sources.list` points to dead mirrors. The Makefile `setup` target overwrites the sources list with the Debian snapshot archive:
+The ARM compiler is in this image. Build it once:
 
-```makefile
-setup:
-    echo "deb http://snapshot.debian.org/archive/debian/20220622T000000Z stretch main" \
-      > /etc/apt/sources.list
-    apt-get -o Acquire::Check-Valid-Until=false update -qq
-    apt-get install -y -qq gcc-arm-linux-gnueabihf openocd
+```bash
+make -C workbench tools-image
 ```
 
 ### LED does not respond to button presses (project 07)

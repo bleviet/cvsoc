@@ -42,7 +42,7 @@ flowchart LR
 
 **Project 09 — ARM HPS debugging via OpenOCD**
 
-Intel's OpenOCD build uses the `aji_client` interface (the same JTAG stack as Quartus) to connect to the ARM DAP in the Cyclone V HPS. OpenOCD exposes a GDB server on port 3333. `arm-none-eabi-gdb` connects, loads the ELF into OCRAM, and gives you hardware breakpoints, watchpoints, and direct register access.
+OpenOCD connects to the ARM DAP in the Cyclone V HPS with its own driver for the USB-Blaster II. OpenOCD exposes a GDB server on port 3333. `arm-none-eabi-gdb` connects, loads the ELF into OCRAM, and gives you hardware breakpoints, watchpoints, and direct register access.
 
 ```mermaid
 flowchart LR
@@ -69,7 +69,7 @@ flowchart LR
     OPENOCD --> GDB[arm-none-eabi-gdb]
 ```
 
-Every step — bitstream programming, firmware build, GDB server startup, and GDB client launch — is driven from the command line inside Docker. No GUI interaction is required at any point.
+Every step — bitstream programming, firmware build, GDB server startup, and GDB client launch — is driven from the command line. No GUI interaction is required at any point.
 
 ---
 
@@ -77,24 +77,22 @@ Every step — bitstream programming, firmware build, GDB server startup, and GD
 
 | Requirement | Details |
 |---|---|
-| **Docker** | `cvsoc/quartus:23.1` image available locally |
+| **Quartus** | Part 1 (Nios II): 23.1, for example the Docker image `cvsoc/quartus:23.1`. Part 2 (HPS): 23.1 or 25.1 |
+| **Tools image** | Part 2: the Docker image `cvsoc/tools:1.0` with the ARM compiler and GDB (`make -C workbench tools-image`) |
+| **OpenOCD** | Part 2: `sudo apt install openocd` |
 | **Repository** | `git clone` of `bleviet/cvsoc`; phases 0–4 already working |
 | **Phase 4** | Interrupt handling for Nios II (project 06) and HPS (project 07) understood |
-| **SOF files** | `06_nios2_interrupts/quartus/de10_nano.sof` and `07_hps_interrupts/quartus/de10_nano.sof` built and available |
+| **SOF files** | `06_nios2_interrupts/quartus/de10_nano.sof` and `07_hps_interrupts/quartus/de10_nano.sof` from Phase 4. If one is missing, `make all` builds it |
 | **Board** | Terasic DE10-Nano (Cyclone V `5CSEBA6U23I7`) powered and connected via USB |
 | **JTAG cable** | USB-Blaster II (built into the DE10-Nano board) |
 
-Verify the Docker image and SOF files before continuing:
+Run all commands of this page in the root folder of the repository. Each Makefile finds Quartus itself: on this computer or in Docker.
 
-```bash
-docker images | grep cvsoc/quartus
-# Expected: cvsoc/quartus   23.1   ...
+<!-- run: setup -->
 
-ls 06_nios2_interrupts/quartus/de10_nano.sof
-ls 07_hps_interrupts/quartus/de10_nano.sof
-# Both files must exist. Run 'make compile' in the respective quartus/ directory
-# if either is missing.
-```
+<!-- run: image -->
+
+<!-- run: tools -->
 
 ---
 
@@ -153,15 +151,12 @@ Production firmware is often compiled with `-Os` (size optimisation) or `-O2` (s
 The hardware is identical to project 06. Only the firmware changes.
 
 ```bash
-cd 08_nios2_debug/quartus
-
-# Build BSP + application (inside Docker)
-docker run --rm \
-  -v "$(pwd)/../..:/work" \
-  -v "$(pwd)/../../common/docker/uname_shim.sh:/usr/local/bin/uname:ro" \
-  cvsoc/quartus:23.1 \
-  bash -c "cd /work/08_nios2_debug/quartus && make bsp app"
+make -C 08_nios2_debug/quartus all
 ```
+
+This copies the bitstream and the BSP from project 06 (and builds project 06 first if you have not done so), then compiles the debug firmware.
+
+<!-- run: build08 -->
 
 The output is `software/app/nios2_debug.elf`. Verify the size:
 
@@ -169,14 +164,6 @@ The output is `software/app/nios2_debug.elf`. Verify the size:
    text    data     bss     dec     hex filename
    3036      16     272    3324     cfc nios2_debug.elf
 ```
-
-> If the BSP is missing, run `make all` first to regenerate it from the sopcinfo.  
-> Or copy the pre-existing BSP from project 06 (same hardware):
-> ```bash
-> cp -r 06_nios2_interrupts/software/bsp 08_nios2_debug/software/bsp
-> docker run --rm -v "$(pwd)/../..:/work" cvsoc/quartus:23.1 \
->   bash -c "cd /work/08_nios2_debug/software/app && make"
-> ```
 
 ### What the firmware does
 
@@ -205,40 +192,18 @@ Key functions are marked `__attribute__((noinline))` to guarantee they appear as
 
 Project 08 reuses the `06_nios2_interrupts` bitstream. Program it once, then leave the FPGA loaded.
 
-**On Windows/WSL2 with usbipd:**
 ```bash
-# Detach USB from WSL so Windows can access it
-usbipd.exe detach --busid 2-4
-
-# Copy SOF to a Windows-accessible path
-cp 06_nios2_interrupts/quartus/de10_nano.sof /mnt/c/Windows/Temp/de10_nano.sof
-
-# Program via Windows Programmer (Quartus must be installed on Windows)
-/mnt/c/intelFPGA_lite/23.1std/qprogrammer/bin64/quartus_pgm.exe \
-  -m jtag -o "p;C:\Windows\Temp\de10_nano.sof@2"
-
-# Re-attach USB to WSL for JTAG tools
-usbipd.exe attach --wsl --busid 2-4
-```
-
-**On native Linux:**
-```bash
-cd 06_nios2_interrupts/quartus
-make program-sof
-```
-
-Verify the JTAG chain after programming:
-```bash
-docker run --rm --privileged \
-  -v "$(pwd)/../../common/docker/uname_shim.sh:/usr/local/bin/uname:ro" \
-  cvsoc/quartus:23.1 \
-  bash -c "/opt/intelFPGA/quartus/bin/jtagd && sleep 2 && \
-           /opt/intelFPGA/quartus/bin/jtagconfig"
+make -C 08_nios2_debug/quartus program-sof
+make -C 08_nios2_debug/quartus jtag-chain
 # Expected:
 # 1) DE-SoC [1-1]
 #   4BA00477   SOCVHPS
 #   02D020DD   5CSEBA6(.|ES)/5CSEMA6/..
 ```
+
+<!-- run: usb -->
+
+<!-- run: program08 -->
 
 ### Start the GDB server (Terminal 1)
 
@@ -247,17 +212,7 @@ cd 08_nios2_debug/quartus
 make gdb-server
 ```
 
-Under the hood this runs:
-```bash
-docker run --rm -it --privileged \
-  --name nios2-gdb-server \
-  -p 2345:2345 \
-  -v "$(repo_root):/work" \
-  -v ".../uname_shim.sh:/usr/local/bin/uname:ro" \
-  cvsoc/quartus:23.1 \
-  bash -c '/opt/intelFPGA/quartus/bin/jtagd && sleep 2 && \
-    nios2-gdb-server --tcpport 2345 --tcppersist --tcpdebug'
-```
+This starts `jtagd` and `nios2-gdb-server --tcpport 2345 --tcppersist --tcpdebug`.
 
 Wait until you see:
 ```
@@ -267,6 +222,8 @@ Listening on port 2345 for connection from GDB:
 ```
 
 > **`--tcppersist`** keeps the server running after GDB disconnects, so you can reconnect without restarting it.
+
+<!-- run: server08 -->
 
 ### Launch the GDB client (Terminal 2)
 
@@ -282,6 +239,8 @@ Breakpoint 1, set_led (pattern=1) at main.c:74
 74          IOWR_ALTERA_AVALON_PIO_DATA(LED_PIO_BASE, pattern);
 (gdb)
 ```
+
+<!-- run: gdb08 -->
 
 ### Debugging walkthrough
 
@@ -384,42 +343,17 @@ EDGE_CAP  (0x0001002C):  0x00000000   ← ISR already cleared this
 
 ## Part 2 — ARM HPS debugging (project 09)
 
-### Install the ARM toolchain
-
-Project 09 requires `arm-linux-gnueabihf-gcc` and `arm-none-eabi-gdb`. Install them inside the Docker container (they are not in the base image):
-
-```bash
-cd 09_hps_debug/quartus
-docker run --rm \
-  -v "$(pwd)/../..:/work" \
-  cvsoc/quartus:23.1 \
-  bash -c "cd /work/09_hps_debug/quartus && make setup"
-```
-
-`make setup` runs this once inside the container:
-```bash
-echo "deb http://snapshot.debian.org/archive/debian/20220622T000000Z stretch main" \
-  > /etc/apt/sources.list
-apt-get update -o Acquire::Check-Valid-Until=false -qq
-apt-get install -y gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf gdb-arm-none-eabi
-```
-
-> **Note:** The `make gdb` target installs `gdb-arm-none-eabi` inline on every run, so the above is optional. `make setup` is useful for pre-caching the toolchain before an offline session.
-
 ### Build the debug firmware
 
+The ARM compiler and `arm-none-eabi-gdb` are in the Docker image `cvsoc/tools:1.0`.
+
 ```bash
-docker run --rm \
-  -v "$(pwd)/../..:/work" \
-  cvsoc/quartus:23.1 \
-  bash -c "
-    echo 'deb http://snapshot.debian.org/archive/debian/20220622T000000Z stretch main' \
-      > /etc/apt/sources.list
-    apt-get update -o Acquire::Check-Valid-Until=false -qq 2>/dev/null
-    apt-get install -y -o Acquire::Check-Valid-Until=false \
-      gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf -qq 2>/dev/null
-    cd /work/09_hps_debug/software/app && make"
+make -C 09_hps_debug/quartus all
 ```
+
+This copies the bitstream from project 07 (and builds project 07 first if you have not done so), then compiles the debug firmware.
+
+<!-- run: build09 -->
 
 The output is `software/app/hps_debug.elf` (≈1.2 KB) and `hps_debug.bin`. Verify:
 
@@ -466,13 +400,10 @@ _start (startup.S)
 Project 09 reuses the `07_hps_interrupts` bitstream.
 
 ```bash
-# On WSL2 with usbipd:
-cp 07_hps_interrupts/quartus/de10_nano.sof /mnt/c/Windows/Temp/de10_nano_hps.sof
-usbipd.exe detach --busid 2-4
-/mnt/c/intelFPGA_lite/23.1std/qprogrammer/bin64/quartus_pgm.exe \
-  -m jtag -o "p;C:\Windows\Temp\de10_nano_hps.sof@2"
-usbipd.exe attach --wsl --busid 2-4
+make -C 09_hps_debug/quartus program-sof
 ```
+
+<!-- run: program09 -->
 
 ### Start OpenOCD (Terminal 1)
 
@@ -481,16 +412,18 @@ cd 09_hps_debug/quartus
 make openocd
 ```
 
-OpenOCD starts, enumerates the JTAG chain, identifies the ARM DAP and the Cyclone V FPGA, halts the Cortex-A9, and waits for a GDB connection:
+OpenOCD starts, enumerates the JTAG chain, restarts the HPS, halts the Cortex-A9 early in its boot, and waits for a GDB connection:
 
 ```
 Info : fpgasoc.cpu.0: hardware has 6 breakpoints, 4 watchpoints
 Info : starting gdb server for fpgasoc.cpu.0 on 3333
 Info : Listening on port 3333 for gdb connections
-target halted in ARM state due to debug-request, current mode: Supervisor
+target halted in Thumb state due to debug-request, current mode: Supervisor
 ```
 
-> The CPU is halted at whatever it was executing before. **Do not send `resume` yet** — GDB will load the ELF and set the program counter.
+> The CPU is halted in the boot loader of the SD card, or in the boot ROM without a card. **Do not send `resume` yet** — GDB will load the ELF and set the program counter.
+
+<!-- run: server09 -->
 
 ### Launch the GDB client (Terminal 2)
 
@@ -499,7 +432,7 @@ cd 09_hps_debug/quartus
 make gdb
 ```
 
-`make gdb` runs a Docker container with `--network host` so it can reach `localhost:3333` in the OpenOCD container. GDB executes `scripts/hps_debug.gdb` automatically:
+`make gdb` runs a Docker container with `--network host` so it can reach OpenOCD at `localhost:3333`. GDB executes `scripts/hps_debug.gdb` automatically:
 
 1. Connects to `localhost:3333`
 2. Disables MMU and D-cache (so memory reads reflect raw register values)
@@ -515,6 +448,8 @@ Breakpoint 1, main () at main.c:237
 237         wdt_init();
 (gdb)
 ```
+
+<!-- run: gdb09 -->
 
 ### Debugging walkthrough
 
@@ -549,26 +484,28 @@ After `next` has stepped over `gic_init()`, confirm the GIC is armed:
 (gdb) inspect-gicd
 === GIC Distributor (0xFFFED000) ===
 GICD_CTLR       (0xFFFED000):  0x00000001   ← forwarding enabled
-GICD_ISENABLER1 (0xFFFED104):  0x00000100   ← bit 8 = ID 72 enabled
+GICD_ISENABLER2 (0xFFFED108):  0x00000100   ← bit 8 = ID 72 enabled
                                                   (72 mod 32 = 8)
 ```
 
-If `GICD_CTLR` is 0, `gic_init()` has not run yet. If `GICD_ISENABLER1` bit 8 is 0, the interrupt for the button PIO is not armed.
+If `GICD_CTLR` is 0, `gic_init()` has not run yet. If `GICD_ISENABLER2` bit 8 is 0, the interrupt for the button PIO is not armed.
 
 #### 4. Continue to the main loop and watch the LED pattern
 
 ```
-(gdb) continue
-# The watchpoint fires as soon as the main loop writes g_debug.led_pattern:
-Hardware watchpoint 2: g_debug.led_pattern
-
-Old value = 1 '\001'
-New value = 3 '\003'
-main () at main.c:255
-255         LED_PIO_DATA = g_debug.led_pattern;
+(gdb) next-pattern
+Program received signal SIGTRAP, Trace/breakpoint trap.
+0xffff033c in main () at main.c:256
+256         g_debug.led_pattern = patterns[idx];
+$1 = 0x1
+(gdb) next-pattern
+...
+$2 = 0x3
 ```
 
-The watchpoint reports the old and new values. You can see the LED pattern advancing through the sequence `0x01 → 0x03 → 0x07 → ...` without setting explicit breakpoints.
+`next-pattern` is a command from `hps_debug.gdb`. The Cortex-A9 stops *before* the access, also when the program only reads the variable, and OpenOCD does not tell GDB that a watchpoint was the reason. A plain `continue` would stop at the same instruction forever. The command steps over it with the watchpoint disabled, and continues until the pattern has changed. That takes a few seconds.
+
+Repeat it to see the pattern advance through `0x01 → 0x03 → 0x07 → ...` without setting explicit breakpoints.
 
 #### 5. Break on a button press
 
@@ -702,11 +639,11 @@ The Nios II Tiny (Economy) core has only one hardware comparator register. It ca
 (gdb) break process_button    ← second software breakpoint — works fine
 ```
 
-### OpenOCD: "JTAG server reports that it has no hardware cable"
+### "No hardware cable", or OpenOCD: "unable to claim interface"
 
-A stale `jtagd` process from a previous Docker container is still holding the JTAG lock. Remove all stopped containers and reconnect the USB cable:
+A stale `jtagd` process is still holding the USB-Blaster. Stop it, then reconnect the USB cable:
 ```bash
-docker rm -f $(docker ps -aq)
+pkill jtagd
 usbipd.exe detach --busid 2-4
 usbipd.exe attach --wsl --busid 2-4
 sleep 2

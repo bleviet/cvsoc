@@ -42,17 +42,16 @@ flowchart LR
 
 | Requirement | Details |
 |---|---|
-| **Docker** | `cvsoc/quartus:23.1` image available locally |
+| **Quartus 23.1** | The Docker image `cvsoc/quartus:23.1`, or an installation in `~/tools/altera_lite/23.1std`. Later versions have no Nios II |
 | **Repository** | `git clone` of `bleviet/cvsoc`, phases 0 and 1 already working |
 | **Board** | Terasic DE10-Nano (Cyclone V `5CSEBA6U23I7`) |
 | **JTAG cable** | USB-Blaster (built in on the DE10-Nano) |
 
-Verify the Docker image is present before continuing:
+Run all commands of this page in the root folder of the repository. Each Makefile finds Quartus itself: on this computer or in Docker.
 
-```bash
-docker images | grep cvsoc/quartus
-# Expected: cvsoc/quartus   23.1   ...
-```
+<!-- run: setup -->
+
+<!-- run: image -->
 
 ---
 
@@ -281,8 +280,7 @@ The Platform Designer system is an auto-generated black box. Your hand-written V
 After `qsys-generate` runs, inspect the generated entity to see the exact port names:
 
 ```bash
-docker run --rm -v /path/to/cvsoc:/work cvsoc/quartus:23.1 \
-  head -20 /work/04_nios2_led/qsys/nios2_system_gen/synthesis/nios2_system.vhd
+head -20 04_nios2_led/qsys/nios2_system_gen/synthesis/nios2_system.vhd
 ```
 
 You will see:
@@ -371,13 +369,10 @@ The JTAG clock must be declared; without it, the Timing Analyzer reports setup v
 
 ## Step 4 — Compile the FPGA bitstream
 
-The Makefile in `quartus/` orchestrates the entire hardware flow. From inside the Docker container, run:
+The Makefile in `quartus/` orchestrates the entire hardware flow. Run:
 
 ```bash
-docker run --rm \
-  -v /path/to/cvsoc:/work \
-  cvsoc/quartus:23.1 \
-  bash -c "cd /work/04_nios2_led/quartus && make qsys project compile"
+make -C 04_nios2_led/quartus qsys project compile
 ```
 
 What happens at each sub-step:
@@ -401,7 +396,9 @@ Info: Quartus Prime Timing Analyzer was successful. 0 errors, 2 warnings
 Info (293000): Quartus Prime Full Compilation was successful. 0 errors, 9 warnings
 ```
 
-The warnings (Nios II deprecation notice, minor timing) are expected and safe to ignore. The bitstream is written to `output_files/04_nios2_led.sof`.
+The warnings (Nios II deprecation notice, minor timing) are expected and safe to ignore. The bitstream is written to `04_nios2_led/quartus/de10_nano.sof`.
+
+<!-- run: compile -->
 
 ---
 
@@ -410,10 +407,7 @@ The warnings (Nios II deprecation notice, minor timing) are expected and safe to
 The BSP is generated from `nios2_system.sopcinfo` — the machine-readable description of the Platform Designer system. Every time you change the hardware (rename a component, change a base address, add a peripheral), you must regenerate the BSP.
 
 ```bash
-docker run --rm \
-  -v /path/to/cvsoc:/work \
-  cvsoc/quartus:23.1 \
-  bash -c "cd /work/04_nios2_led/quartus && make bsp"
+make -C 04_nios2_led/quartus bsp
 ```
 
 The Makefile uses `nios2-bsp-create-settings` directly (not the `nios2-bsp` wrapper):
@@ -445,6 +439,8 @@ software/bsp/
 └── drivers/inc/
     └── altera_avalon_pio_regs.h   ← IOWR_ALTERA_AVALON_PIO_DATA macro
 ```
+
+<!-- run: bsp -->
 
 ---
 
@@ -484,10 +480,7 @@ int main(void)
 ### 6.2 Build the application
 
 ```bash
-docker run --rm \
-  -v /path/to/cvsoc:/work \
-  cvsoc/quartus:23.1 \
-  bash -c "cd /work/04_nios2_led/quartus && make app"
+make -C 04_nios2_led/quartus app
 ```
 
 The app Makefile compiles with:
@@ -513,27 +506,39 @@ nios2-elf-gcc ... main.c -o nios2_led.elf ...
 
 The `.elf` fits well within the 32 KB on-chip RAM.
 
+<!-- run: app -->
+
 ---
 
 ## Step 7 — Program the board and verify
 
-Connect the DE10-Nano's USB-Blaster port to your host machine, then run the following three commands inside the Docker container.
+Connect the USB-Blaster port of the DE10-Nano to your computer. On WSL2, attach it to Linux first; use your own bus ID from `usbipd.exe list`:
+
+```bash
+make -C 04_nios2_led/quartus usb-wsl USBIPD_BUSID=2-4
+```
+
+<!-- run: usb -->
 
 ### 7.1 Program the FPGA
 
 ```bash
-quartus_pgm -m jtag -o "p;output_files/04_nios2_led.sof"
+make -C 04_nios2_led/quartus program-sof
 ```
+
+<!-- run: program -->
 
 This programs the SRAM configuration. The bitstream is lost on power cycle; use a `.jic` file if you need persistent programming.
 
 ### 7.2 Download the firmware
 
 ```bash
-nios2-download -g software/app/nios2_led.elf
+make -C 04_nios2_led/quartus download-elf
 ```
 
-`-g` means "go" — start execution immediately after download.
+This runs `nios2-download -g`. `-g` means "go" — start execution immediately after download.
+
+<!-- run: download -->
 
 ### 7.3 Observe the LEDs
 
@@ -542,13 +547,17 @@ The eight LEDs on the DE10-Nano should now cycle through:
 - A shrinking bar in reverse
 - A brief alternating pattern (`▪░▪░▪░▪░`, `░▪░▪░▪░▪`)
 
+<!-- run: observe -->
+
 ### 7.4 Optional — open the JTAG terminal
 
 If you add a `printf` call to `main.c`, the output appears in:
 
 ```bash
-nios2-terminal
+make -C 04_nios2_led/quartus terminal
 ```
+
+<!-- run: terminal -->
 
 The JTAG UART bridges the Nios II `stdout` to your host terminal over the same USB-Blaster cable. This is the standard debug channel for Nios II firmware — no physical UART required.
 
@@ -559,10 +568,7 @@ The JTAG UART bridges the Nios II `stdout` to your host terminal over the same U
 The full pipeline — hardware generation, FPGA compile, BSP, firmware — is a single command:
 
 ```bash
-docker run --rm \
-  -v /path/to/cvsoc:/work \
-  cvsoc/quartus:23.1 \
-  bash -c "cd /work/04_nios2_led/quartus && make all"
+make -C 04_nios2_led/quartus all
 ```
 
 `make all` runs targets in order: `qsys → project → compile → bsp → app`. Each target is idempotent: re-running only rebuilds what is out of date.
@@ -570,10 +576,7 @@ docker run --rm \
 To start completely fresh:
 
 ```bash
-docker run --rm \
-  -v /path/to/cvsoc:/work \
-  cvsoc/quartus:23.1 \
-  bash -c "cd /work/04_nios2_led/quartus && make clean && make all"
+make -C 04_nios2_led/quartus clean && make -C 04_nios2_led/quartus all
 ```
 
 ---

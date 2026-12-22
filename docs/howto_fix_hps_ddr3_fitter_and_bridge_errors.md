@@ -169,7 +169,7 @@ Unlike OCRAM (`0xFFFF0000`), DDR3 (`0x00100000`) is uninitialized after power-on
 ### Fix Recipe
 Either:
 1. Leave the Phase 6/7 Linux microSD card inserted in the DE10-Nano when powering on the board (so the SD card's Partition 1 `u-boot-spl` initializes DDR3 automatically at power-up before OpenOCD halts the CPU), **or**
-2. Configure your OpenOCD script to load `u-boot-spl` into `0xFFFF0000` and run it for 1 second before loading your DDR3 ELF (as done in `12_zephyr_led`).
+2. Configure your OpenOCD script to load `u-boot-spl` into `0xFFFF0000` and run it for 1 second before loading your DDR3 ELF (`12_zephyr_led` and the DDR3 phases restart the HPS and use the U-Boot on the SD card instead).
 
 ---
 

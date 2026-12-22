@@ -131,7 +131,7 @@ VS Code cannot find the wrapper script.
 
 *   Verify Docker is running: `docker info`
 *   Confirm the image is built: `docker image inspect cvsoc/quartus:23.1`
-*   If the image is missing, build it: `docker build -t cvsoc/quartus:23.1 common/docker/`
+*   If the image is missing, build it: `make -C workbench quartus-image`
 
 ### Breakpoints aren't hitting (Nios II)
 

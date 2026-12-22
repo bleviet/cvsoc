@@ -540,15 +540,40 @@ small soft-core system.
 
 ## 12. Building and using the shell
 
-From the Quartus directory:
+You need Quartus Prime Lite 25.1 on this computer (there is no Docker image of
+it) and its add-on "RiscFree", which contains the RISC-V compiler.
+
+<!-- run: setup -->
+
+From the Quartus directory, build the hardware and the software:
 
 ```bash
 cd 04b_niosv_led/quartus
 make all
+```
+
+`make all` runs `qsys`, `project` and `compile` for the hardware, then `bsp` and
+`app` for the software.
+
+<!-- run: hardware -->
+
+<!-- run: software -->
+
+Load both into the board and open the terminal:
+
+```bash
 make program-sof
 make download-elf
 make terminal
 ```
+
+<!-- run: usb -->
+
+<!-- run: program -->
+
+<!-- run: download -->
+
+<!-- run: terminal -->
 
 Then try:
 

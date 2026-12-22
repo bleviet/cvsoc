@@ -15,7 +15,7 @@ The table below outlines the exact files that must be generated in a previous pr
 | `11_ethernet_hps_led` (Phase 7) | `de10_nano.rbf` | `10_linux_led` (Phase 6) | The Ethernet phase's `make rbf` directly copies the `.rbf` bitstream that was converted during Phase 6. |
 | `16_field_update` (Phase 10) | `de10_nano.rbf` | `10_linux_led` (Phase 6) | The OTA field update phase reuses the Phase 6 `.rbf` bitstream inside its A/B firmware bundles. |
 | `17_opcua_hps_led` (Phase 11) | `de10_nano.rbf` | `10_linux_led` (Phase 6) | The Industrial OPC UA phase reuses the Phase 6 `.rbf` bitstream and exposes the `0xFF200000` LED PIO as an OPC UA Address Space. |
-| `12_zephyr_led` (Phase 8) | `u-boot-spl` | `10_linux_led` (Phase 6) | Zephyr relies on the Secondary Program Loader (U-Boot SPL) built by Buildroot in Phase 6 to initialize the DDR memory controller over JTAG before flashing Zephyr. |
+| `12_zephyr_led` (Phase 8) | SD card with U-Boot | `10_linux_led` (Phase 6) | A runtime dependency: U-Boot initializes the DDR memory controller before `make flash` loads Zephyr over JTAG. The SD card of a later Linux phase works, too. |
 | `12_zephyr_led` (Phase 8) | `de10_nano.sof`/`.rbf` | *Phase 5 or Phase 7* | A runtime dependency: Zephyr expects an FPGA bitstream to be loaded on the board prior to executing its ELF binary. You can use the bitstream from Phase 5 or Phase 7. |
 
 ## Dependency Graph
@@ -62,7 +62,7 @@ graph TD
 
     %% Zephyr Track
     p8["12_zephyr_led (Phase 8)"]
-    p6 -->|"Copies u-boot-spl"| p8
+    p6 -. "SD card with U-Boot" .-> p8
     
     p5_hps -. "Loads runtime bitstream" .-> p8
     p7 -. "Loads runtime bitstream" .-> p8

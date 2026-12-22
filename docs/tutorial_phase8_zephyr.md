@@ -66,7 +66,7 @@ HPS-to-FPGA (LW H2F) bridge memory-mapped registers.
 - Terasic DE10-Nano board
 - USB-Blaster II cable (built-in, mini-USB)
 - USB serial cable (mini-USB J8/UART port)
-- FPGA bitstream from Phase 5 or 7 loaded (provides LED PIO at `0xFF200000`)
+- FPGA bitstream of Phase 4 (`07_hps_interrupts`): it has the LEDs at `0xFF200000` and the buttons
 
 ### Software (install first)
 
@@ -75,10 +75,7 @@ Summary:
 
 ```bash
 # [host]
-sudo apt-get install -y git cmake ninja-build gperf python3-pip python3-venv
-
-# West meta-tool
-pip3 install --user west
+sudo apt-get install -y git cmake ninja-build gperf device-tree-compiler python3-venv openocd
 
 # Zephyr SDK 1.0.1 — install to $HOME (not /opt on WSL2!)
 cd ~
@@ -88,6 +85,12 @@ wget -O - https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v1.0.1/
 tar xvf zephyr-sdk-1.0.1_linux-x86_64_gnu.tar.xz
 cd ~/zephyr-sdk-1.0.1 && ./setup.sh
 ```
+
+The tool `west` and the Python packages of Zephyr are installed by `make init` and `make deps` into `12_zephyr_led/.venv/`.
+
+<!-- run: setup -->
+
+<!-- run: tools -->
 
 > **WSL2 Note:** Extract to `$HOME` (the WSL2 ext4 volume `/dev/sdd`) not into
 > `/opt` which maps to the Windows C:\ drive. The Windows drive may have limited
@@ -103,7 +106,7 @@ cd ~/zephyr-sdk-1.0.1 && ./setup.sh
 ├── west.yml                     ← reference copy of the west manifest
 ├── .gitignore                   ← excludes zephyr/, modules/, build/, .west/
 ├── app/                         ← the Zephyr application (west 'self' project)
-│   ├── west.yml                 ← THE manifest west reads (pins Zephyr main)
+│   ├── west.yml                 ← THE manifest west reads (pins the Zephyr commit)
 │   ├── CMakeLists.txt           ← cmake entry: find_package(Zephyr)
 │   ├── prj.conf                 ← Kconfig fragment
 │   ├── boards/
@@ -143,7 +146,7 @@ manifest:
   projects:
     - name: zephyr
       remote: zephyrproject-rtos
-      revision: main
+      revision: 21c3c749db7548a5811bfdeab5c8cb96ad87fae7   # main, December 2026
       import: true    # ← imports all Zephyr module dependencies
 
   self:
@@ -164,7 +167,9 @@ make init
 #   west update
 ```
 
-This downloads ~1.5 GB. You only need to run it once.
+This downloads several GB (about 9 GB on disk). You only need to run it once.
+
+<!-- run: init -->
 
 Then install Python dependencies for Zephyr's scripts:
 
@@ -172,8 +177,10 @@ Then install Python dependencies for Zephyr's scripts:
 # [host]
 make deps
 # equivalent to:
-#   pip3 install --user -r zephyr/scripts/requirements.txt
+#   .venv/bin/pip install -r zephyr/scripts/requirements.txt
 ```
+
+<!-- run: deps -->
 
 ---
 
@@ -214,10 +221,10 @@ address is sourced from the Devicetree at compile time — not hardcoded.
 buttons {
     compatible = "gpio-keys";
     key0: key_0 {
-        gpios = <&gpio1 25 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+        gpios = <&gpio1 25 (GPIO_ACTIVE_LOW)>;
     };
     key1: key_1 {
-        gpios = <&gpio1 26 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+        gpios = <&gpio1 26 (GPIO_ACTIVE_LOW)>;
     };
 };
 
@@ -316,15 +323,17 @@ CONFIG_THREAD_NAME=y       # Thread name support (for debug)
 
 ```bash
 # [host] — from 12_zephyr_led/
-export ZEPHYR_SDK_INSTALL_DIR=$HOME/zephyr-sdk-1.0.1
-export ZEPHYR_TOOLCHAIN_VARIANT=zephyr
-
 make build
 ```
+
+The Makefile expects the SDK in `~/zephyr-sdk-1.0.1`; set `ZEPHYR_SDK_INSTALL_DIR` if it is elsewhere.
+
+<!-- run: build -->
 
 Or manually with west:
 
 ```bash
+source .venv/bin/activate
 west build -b cyclonev_socdk --build-dir build app
 ```
 
@@ -339,7 +348,7 @@ Memory region   Used Size  Region Size  %age Used
 Artifacts:
 
 ```
-build/zephyr/zephyr.elf   ← ELF debug image (used by west flash/debug)
+build/zephyr/zephyr.elf   ← ELF debug image (used by make debug)
 build/zephyr/zephyr.bin   ← raw binary (~49 KB)
 ```
 
@@ -355,36 +364,44 @@ build/zephyr/zephyr.bin   ← raw binary (~49 KB)
 ### Prerequisites for flashing
 
 1. **FPGA bitstream loaded:** The LED PIO and button PIO must be in the FPGA.
-   Load the Phase 5 or Phase 7 bitstream via Quartus Programmer or:
+   Load the bitstream of Phase 4:
    ```bash
-   quartus_pgm -m jtag -o "p;path/to/soc_system.sof"
+   make -C ../07_hps_interrupts/quartus program-sof
    ```
 
-2. **Preloader:** Zephyr's `west flash` loads the SPL (Secondary Program Loader)
-   first, then the Zephyr ELF. 
+2. **SD card with U-Boot in the slot:** the image of Phase 6 or of a later Linux phase.
 
-   **Why do we need the SPL?** 
-   Unlike the bare-metal applications in earlier phases which ran entirely within the 64 KB On-Chip RAM (OCRAM), Zephyr is too large and must run from the board's 1 GB DDR3 memory. However, DDR memory cannot be used until its controller is initialized with the exact timing parameters of the physical RAM chips. The SPL is a tiny, bare-metal program that fits into OCRAM. OpenOCD loads the SPL first, lets it run just long enough to initialize the DDR memory controller and the CPU clocks, and then halts it. Once the DDR is ready, OpenOCD can safely copy the large `zephyr.elf` into DDR memory and run it.
-
-   Since you have completed Phase 6, you already built the preloader (U-Boot SPL)
-   from source using Buildroot! Copy it from your `10_linux_led` project:
-   ```bash
-   cp ../10_linux_led/buildroot-2024.11.1/output/build/uboot-2024.07/spl/u-boot-spl \
-       zephyr/boards/intel/socfpga_std/cyclonev_socdk/support/
-   ```
+   **Why do we need U-Boot?**
+   The bare-metal applications of the earlier phases ran entirely in the 64 KB On-Chip RAM (OCRAM). Zephyr is too large for it and runs from the 1 GB DDR3 memory. The DDR3 cannot be used until its controller is initialized with the exact timing parameters of the memory chips. U-Boot does this at every start. So `make flash` restarts the HPS, waits until U-Boot runs from the DDR3, and halts it there. Then it copies `zephyr.bin` to address 0 and starts it. Nothing is written to the SD card.
 
 3. **USB-Blaster II connected** and forwarded to WSL2 via `usbipd`.
+
+<!-- run: build07 -->
+
+<!-- run: usb -->
+
+<!-- run: program -->
 
 ### Flash command
 
 ```bash
 # [host]
 make flash
-# equivalent to: west flash --build-dir build
 ```
 
-OpenOCD connects via USB-Blaster II, loads the preloader into OCRAM, then
-loads `zephyr.elf` into DDR. Zephyr boots immediately.
+<!-- run: flash -->
+
+OpenOCD connects via USB-Blaster II, restarts the HPS, and loads `zephyr.bin`
+into the DDR3 (about 10 seconds). Zephyr boots immediately. The steps are in
+`scripts/load_zephyr.tcl`.
+
+> **Why not `west flash`?** Zephyr's scripts for this board write to debug access
+> port 0 to unlock the CPU. On this board that is the system bus. The write hangs
+> it until you unplug the power.
+
+`make debug` loads Zephyr in the same way, opens GDB and stops at `main()`.
+
+<!-- run: debug -->
 
 ---
 
@@ -425,6 +442,8 @@ Log output on each button press:
 [00:00:05.180,000] <inf> zephyr_led: Button pressed — pattern: BLINK (0xFF)
 ```
 
+<!-- run: observe -->
+
 ---
 
 ## What you have learned
@@ -452,14 +471,14 @@ Zephyr 3.7.0 / 4.1.0 requires SDK 0.16.x. SDK 1.0.1 deliberately refuses to
 satisfy version `0.16` requests (the SDK's CMake version file enforces a `≥ 1.0`
 compatibility floor). Use Zephyr `main` which requests SDK `≥ 1.0`.
 
-**Fix:** `app/west.yml` must have `revision: main`.
+**Fix:** in `app/west.yml`, `revision` must be a commit of `main`, not `v3.7.0`.
 
 ### Build: `Missing jsonschema dependency`
 
 Zephyr `main` requires a newer Python package set than 3.7.0 LTS.
 
-**Fix:** `make deps` (re-runs `pip3 install -r zephyr/scripts/requirements.txt`
-from the newly checked-out `main`).
+**Fix:** `make deps` (installs the packages that the checked-out Zephyr needs
+into `.venv/`).
 
 ### Flash: `FATAL ERROR: no USB-Blaster found`
 
@@ -474,7 +493,12 @@ usbipd attach --wsl --busid <ID>
 ### LEDs don't animate
 
 The FPGA bitstream may not have the LED PIO mapped at `0xFF200000`.
-Load the Phase 5 or Phase 7 bitstream first, then flash Zephyr.
+Program the board with `07_hps_interrupts` first, then flash Zephyr.
+
+If the LEDs stay dark with another version of Zephyr, `main()` may have ended with
+an error. The serial terminal shows it. For example, the GPIO driver refuses
+`GPIO_PULL_UP` in the overlay with error -134 (not supported): the pull-ups of
+the HPS pins belong to the pin configuration, which U-Boot sets.
 
 ### Buttons don't change pattern
 

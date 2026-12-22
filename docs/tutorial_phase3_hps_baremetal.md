@@ -48,18 +48,21 @@ flowchart LR
 
 | Requirement | Details |
 |---|---|
-| **Docker** | `cvsoc/quartus:23.1` image available locally |
+| **Quartus** | 25.1 on this computer, or the Docker image `cvsoc/quartus:23.1` ([Phase 0](tutorial_phase0_led_blinking.md)) |
+| **Tools image** | The Docker image `cvsoc/tools:1.0` with the ARM compiler: `make -C workbench tools-image` |
+| **OpenOCD** | `sudo apt install openocd` |
 | **Repository** | `git clone` of `bleviet/cvsoc`; phases 0 and 1 already working |
 | **Phase 2** | Phase 2 completed or understood; you know what Platform Designer and `qsys-generate` do |
 | **Board** | Terasic DE10-Nano (Cyclone V `5CSEBA6U23I7`) |
 | **JTAG cable** | USB-Blaster (built in on the DE10-Nano) |
 
-Verify the Docker image is present:
+Run all commands of this page in the root folder of the repository. Each Makefile finds Quartus itself: on this computer or in Docker.
 
-```bash
-docker images | grep cvsoc/quartus
-# Expected: cvsoc/quartus   23.1   ...
-```
+<!-- run: setup -->
+
+<!-- run: image -->
+
+<!-- run: tools -->
 
 ---
 
@@ -285,10 +288,7 @@ The VHDL top-level wrapper (`hdl/de10_nano_top.vhd`) re-exports these as clean b
 ### 1.6 Generate the system
 
 ```bash
-docker run --rm \
-  -v /path/to/cvsoc:/work \
-  cvsoc/quartus:23.1 \
-  bash -c "cd /work/05_hps_led/quartus && make qsys"
+make -C 05_hps_led/quartus qsys
 ```
 
 `make qsys` runs two tools in sequence:
@@ -304,6 +304,8 @@ Info: Generation complete
 ```
 
 After generation succeeds, `make qsys` automatically runs `make patch-oct` (described next).
+
+<!-- run: qsys -->
 
 ---
 
@@ -355,12 +357,7 @@ Each patch is idempotent: the script checks whether the new text already exists 
 The patch is run automatically by `make qsys`. To run it manually:
 
 ```bash
-docker run --rm \
-  -v /path/to/cvsoc:/work \
-  cvsoc/quartus:23.1 \
-  python3 /work/05_hps_led/scripts/patch_oct.py \
-    /work/05_hps_led/qsys/hps_system/synthesis/submodules/\
-altdq_dqs2_acv_connect_to_hard_phy_cyclonev.sv
+make -C 05_hps_led/quartus patch-oct
 ```
 
 Expected output:
@@ -444,10 +441,7 @@ derive_clock_uncertainty
 Create the project:
 
 ```bash
-docker run --rm \
-  -v /path/to/cvsoc:/work \
-  cvsoc/quartus:23.1 \
-  bash -c "cd /work/05_hps_led/quartus && make project"
+make -C 05_hps_led/quartus project
 ```
 
 ---
@@ -499,10 +493,7 @@ compile:
 ### 4.3 Running the full compile
 
 ```bash
-docker run --rm \
-  -v /path/to/cvsoc:/work \
-  cvsoc/quartus:23.1 \
-  bash -c "cd /work/05_hps_led/quartus && make compile"
+make -C 05_hps_led/quartus compile
 ```
 
 Expected output at each stage:
@@ -517,6 +508,8 @@ Info: Quartus Prime Timing Analyzer was successful. 0 errors, 191 warnings
 ```
 
 The bitstream is written to `de10_nano.sof` in the `quartus/` directory.
+
+<!-- run: compile -->
 
 ---
 
@@ -722,18 +715,16 @@ void main(void)
 
 ### 5.5 Build the application
 
-Install the ARM cross-compiler (one-time setup inside the Docker container):
+The compiler is in the image `cvsoc/tools:1.0`. Build it once:
 
 ```bash
-docker run --rm -v /path/to/cvsoc:/work cvsoc/quartus:23.1 \
-  bash -c "cd /work/05_hps_led/quartus && make setup"
+make -C workbench tools-image
 ```
 
-Then build:
+Then build the application:
 
 ```bash
-docker run --rm -v /path/to/cvsoc:/work cvsoc/quartus:23.1 \
-  bash -c "cd /work/05_hps_led/quartus && make app"
+make -C 05_hps_led/quartus app
 ```
 
 Expected output:
@@ -747,68 +738,62 @@ arm-linux-gnueabihf-objcopy -O binary hps_led.elf hps_led.bin
 
 The `.elf` is 688 bytes — trivially small for 64 KB of OCRAM.
 
+<!-- run: app -->
+
 ---
 
 ## Step 6 — Build everything and program the board
 
 ### 6.1 Full build in one command
 
-The `setup` step only needs to run once per fresh container session. After that, the full hardware + software build is:
-
 ```bash
-docker run --rm \
-  -v /path/to/cvsoc:/work \
-  cvsoc/quartus:23.1 \
-  bash -c "
-    cd /work/05_hps_led/quartus && \
-    make setup && \
-    make qsys project compile app
-  "
+make -C 05_hps_led/quartus all
 ```
 
 `make all` runs the same sequence: `qsys → project → compile → app`. To start completely fresh:
 
 ```bash
-docker run --rm \
-  -v /path/to/cvsoc:/work \
-  cvsoc/quartus:23.1 \
-  bash -c "
-    cd /work/05_hps_led/quartus && \
-    make setup && \
-    make clean && make all
-  "
+make -C 05_hps_led/quartus clean
+make -C 05_hps_led/quartus all
 ```
 
 ### 6.2 Program the FPGA
 
-From the `05_hps_led/quartus/` directory, use the Makefile target. On a WSL2/Docker setup the Makefile handles USB ownership automatically (detaching from WSL2, programming via Windows `quartus_pgm.exe`, then re-attaching to WSL2):
+On WSL2, the USB-Blaster must be attached to Linux; `program-sof` does that if you name its bus ID (see `usbipd.exe list`):
 
 ```bash
-cd 05_hps_led/quartus
-make program-sof
+make -C 05_hps_led/quartus program-sof USBIPD_BUSID=2-4
 ```
+
+The target first stops the ARM processor. Software that uses the HPS-to-FPGA bridge while the FPGA is configured would wait for an answer forever, and the bus of the HPS would hang until the next power cycle.
 
 The bitstream is loaded into the FPGA SRAM configuration (volatile; lost on power cycle).
 
+<!-- run: usb -->
+
+<!-- run: program -->
+
 ### 6.3 Load and run the firmware
 
-Transfer the raw binary to OCRAM and start execution via OpenOCD running inside Docker:
+Load the raw binary into OCRAM and start it with OpenOCD:
 
 ```bash
-cd 05_hps_led/quartus
-make download-elf
+make -C 05_hps_led/quartus download-elf
 ```
 
 Expected output:
 
 ```
-Attaching USB-Blaster (busid 2-4) to WSL2...
-524 bytes written at address 0xffff0000
-downloaded 524 bytes in 0.17s (3.0 KiB/s)
+Restarting the HPS (a running Linux ends here)...
+target halted in Thumb state due to debug-request, current mode: Supervisor
+556 bytes written at address 0xffff0000
+downloaded 556 bytes in 0.202399s (2.683 KiB/s)
 Done: HPS LED application is running.
 ```
 
-> **How it works:** `download-elf` starts a `jtagd` daemon inside the `cvsoc/quartus:23.1` Docker container, then launches OpenOCD with the `aji_client` interface (the only JTAG interface supported by that build). OpenOCD halts the CPU, loads the raw `.bin` file into OCRAM at `0xFFFF0000`, sets PC to the entry point, and resumes execution. See `05_hps_led/scripts/de10_nano_hps.cfg` for the full OpenOCD configuration.
+> **How it works:** OpenOCD talks to the USB-Blaster directly. It resets the HPS, waits until the boot loader on the SD card has started the clocks, and halts the CPU there. Then it turns off the MMU and the caches, loads the raw `.bin` file into OCRAM at `0xFFFF0000` and starts it. So you can leave the SD card of a later phase in the slot; without a card the program also runs, but slowly, because nothing has started the clocks. See `common/openocd/hps_restart.tcl` and `05_hps_led/scripts/de10_nano_hps_ublast2.cfg`.
+
+<!-- run: download -->
 
 ### 6.4 Observe the LEDs
 
@@ -819,7 +804,9 @@ The eight LEDs on the DE10-Nano cycle through the sequence:
 3. **Alternating stripes** — `▪░▪░▪░▪░` ↔ `░▪░▪░▪░▪` (4 steps)
 4. **All on / all off** — `▪▪▪▪▪▪▪▪` → `░░░░░░░░` (2 steps)
 
-Each step lasts approximately 320 ms (2 000 000 busy-loop iterations at ~25 MHz osc1_clk in JTAG-load mode, where PLLs are not configured).
+With an SD card in the slot, each step lasts about a quarter of a second (2 000 000 busy-loop iterations with the caches off). Without one, the PLLs are not configured and each step lasts several seconds.
+
+<!-- run: observe -->
 
 ---
 

@@ -53,29 +53,25 @@ The FPGA design is reused unchanged from project 05 (`05_hps_led`). The only new
 
 | Requirement | Details |
 |---|---|
-| **Docker** | `cvsoc/quartus:23.1` image (for SOF → RBF conversion) |
+| **Quartus** | 25.1 on this computer, or the Docker image `cvsoc/quartus:23.1` (for the SOF → RBF conversion) |
 | **Repository** | `git clone` of `bleviet/cvsoc`; phases 0–5 already working |
 | **Phase 3** | Project `05_hps_led` built — the SOF file must exist |
-| **Host tools** | `wget`, `tar`, `make`, `gcc`, `mtools` (for SD card image generation) |
+| **Host tools** | `wget`, `tar`, `make`, `gcc` and `g++` up to version 14, `mtools` (for SD card image generation) |
 | **Board** | Terasic DE10-Nano (Cyclone V `5CSEBA6U23I7`) |
 | **SD card** | MicroSD card (≥512 MB) and a card reader |
 | **Serial console** | USB-UART adapter connected to DE10-Nano UART header (115200 8N1) |
 
-Verify the Docker image and SOF file before continuing:
-
-```bash
-docker images | grep cvsoc/quartus
-# Expected: cvsoc/quartus   23.1   ...
-
-ls 05_hps_led/quartus/de10_nano.sof
-# Must exist. Run 'make compile' in 05_hps_led/quartus/ if missing.
-```
+The bitstream of Phase 3 (`05_hps_led/quartus/de10_nano.sof`) is built automatically if it is missing.
 
 Install `mtools` if not already present (required by genimage for the FAT32 boot partition):
 
 ```bash
 sudo apt-get install -y mtools
 ```
+
+> **gcc 15 or newer:** Buildroot 2024.11.1 does not compile with it. Install an older one beside it, for example `sudo apt install gcc-13 g++-13`. The Makefile finds and uses it.
+
+<!-- run: setup -->
 
 > **Where do commands run?** This tutorial involves three environments. Code
 > blocks are annotated with 🖥️ **Host**, 🐳 **Docker**, or 📟 **Target** when
@@ -84,10 +80,10 @@ sudo apt-get install -y mtools
 > | Environment | What | Examples |
 > |---|---|---|
 > | 🖥️ **Host** (your Linux / WSL2 machine) | Building, flashing SD card | `make buildroot`, `make app-cross`, `dd` |
-> | 🐳 **Docker** (`cvsoc/quartus:23.1`) | FPGA bitstream conversion only | `make rbf` (wraps `quartus_cpf`) |
+> | 🐳 **Quartus** (installed, or in Docker) | FPGA bitstream conversion only | `make rbf` (wraps `quartus_cpf`) |
 > | 📟 **Target** (DE10-Nano via serial console) | Running apps on the board | `fpga_led`, `devmem`, `dmesg` |
 >
-> `make rbf` is the **only** command that requires Docker. Everything else —
+> `make rbf` is the **only** command that requires Quartus. Everything else —
 > including `make buildroot` and `make app-cross` — runs natively on the host
 > using Buildroot's own cross-compiler (no Quartus or Docker needed).
 
@@ -227,14 +223,16 @@ The conversion script uses `quartus_cpf -c --option=bitstream_compression=on` to
 Linux loads FPGA bitstreams in Raw Binary Format (`.rbf`), not the Quartus `.sof` format. Convert the existing bitstream from project 05:
 
 ```bash
-# 🐳 Runs quartus_cpf inside Docker — the only step that requires Docker
+# 🐳 Runs quartus_cpf — the only step that requires Quartus
 cd 10_linux_led
 make rbf
 ```
 
-This runs `quartus_cpf` inside the Docker container to produce `de10_nano.rbf` (~1.9 MB compressed).
+This runs `quartus_cpf` to produce `de10_nano.rbf` (~1.9 MB compressed).
 
 > **Critical: compression must be enabled.** The DE10-Nano's MSEL switches are set to `0x0A` (PP32 Fast with Decompression). The FPGA hardware decompression engine is active and **requires** a compressed bitstream. The script uses `quartus_cpf -c --option=bitstream_compression=on` — if you pass an uncompressed RBF, CONF_DONE will never assert and FPGA programming will time out.
+
+<!-- run: rbf -->
 
 ---
 
@@ -264,12 +262,14 @@ make buildroot
 7. Runs `post-build.sh` to install init scripts, firmware, and Python scripts into the rootfs
 8. Runs `post-image.sh` and `genimage` to assemble the final SD card image
 
-> **First build time:** approximately 15–30 minutes depending on your machine and internet speed. Subsequent builds that only change user-space code take under a minute.
+> **First build time:** approximately 15–30 minutes depending on your machine and internet speed, and about 10 GB of disk space. Subsequent builds that only change user-space code take under a minute.
 
 > **WSL2 note:** If your `PATH` contains Windows paths with spaces (common on WSL2), Buildroot will refuse to build. The top-level Makefile handles this automatically by sanitising PATH. If you invoke Buildroot directly, sanitise your PATH first:
 > ```bash
 > export PATH=$(echo "$PATH" | tr ':' '\n' | grep -v ' ' | tr '\n' ':' | sed 's/:$//')
 > ```
+
+<!-- run: linux -->
 
 ### 2.3 Verify the output
 
@@ -313,6 +313,8 @@ sudo dd if=buildroot-2024.11.1/output/images/sdcard.img of=/dev/sdX bs=4M status
 > cp buildroot-2024.11.1/output/images/sdcard.img /mnt/c/Windows/Temp/
 > ```
 > Then flash `C:\Windows\Temp\sdcard.img` from Windows.
+
+<!-- run: card -->
 
 ---
 
@@ -389,6 +391,8 @@ Log in as `root` (no password).
 > `=>` prompt. Older images were built before the U-Boot fragment-path fix below, so
 > they do not auto-boot even though the rest of the Linux image is fine.
 
+<!-- run: boot -->
+
 ---
 
 ## Step 5 — Control the LEDs
@@ -413,6 +417,8 @@ devmem 0xFF200000 32 0xAA
 # Turn LEDs off
 devmem 0xFF200000 32 0x00
 ```
+
+<!-- run: leds -->
 
 ### 5.2 Run the C application
 
@@ -479,18 +485,17 @@ One of the advantages of Linux is rapid iteration. You can recompile the C appli
 
 ```bash
 # 🖥️ Host — uses Buildroot's cross-compiler (no Docker needed)
-make app-cross ARM_CC=buildroot-2024.11.1/output/host/bin/arm-linux-gnueabihf-gcc
+make app-cross
 
-# 🖥️ Host — copy to the board (if Ethernet is connected)
-scp software/fpga_led/fpga_led root@<board-ip>:/usr/bin/
-
-# 🖥️ Host — or transfer via UART using base64
+# 🖥️ Host — transfer it via UART using base64 (this image has no SSH server; Phase 7 adds one)
 cat software/fpga_led/fpga_led | base64 > /tmp/fpga_led.b64
 # 📟 Target: base64 -d /tmp/fpga_led.b64 > /usr/bin/fpga_led && chmod +x /usr/bin/fpga_led
 
 # 🖥️ Host — or rebuild the entire image and re-flash
 make buildroot
 ```
+
+<!-- run: app -->
 
 For the Python script, simply edit `software/fpga_led.py` on the host and copy it to the board — no compilation needed.
 

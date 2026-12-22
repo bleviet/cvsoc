@@ -79,7 +79,7 @@ Before using DDR3 for any real application, you need confidence that every bit i
 
 In `05_hps_led`, the application ran from the 64 KB **On-Chip RAM** (OCRAM) at `0xFFFF0000`. This tutorial runs from **DDR3** at `0x00100000`, which means:
 
-1. **The DDR3 controller must be initialised first** — U-Boot SPL does this during the normal boot sequence
+1. **The DDR3 controller must be initialised first** — U-Boot SPL does this during the normal boot sequence. So an SD card with U-Boot must be in the slot, for example the card of [Phase 6](tutorial_phase6_embedded_linux.md). `make download-elf` restarts the board and stops it in U-Boot by itself
 2. **The linker script targets DDR3** — `ORIGIN = 0x00100000` instead of `0xFFFF0000`
 3. **We have much more memory** — the test region spans 62 MB
 
@@ -125,6 +125,24 @@ make all              # FPGA bitstream + ARM app
 make program-sof      # program FPGA
 make download-elf     # load app into DDR3 via JTAG
 ```
+
+<!-- run: setup -->
+
+<!-- run: image -->
+
+<!-- run: tools -->
+
+<!-- run: build14 -->
+
+<!-- run: usb -->
+
+<!-- run: program14 -->
+
+<!-- run: download14 -->
+
+The caches are off, so the test of 62 MB takes a few minutes. The LEDs show the progress; all eight stay on at the end.
+
+<!-- run: observe14 -->
 
 ---
 
@@ -202,13 +220,21 @@ make program-sof      # program FPGA
 make download-elf     # load app into DDR3 via JTAG
 ```
 
+<!-- run: build15 -->
+
+<!-- run: program15 -->
+
+<!-- run: download15 -->
+
+<!-- run: observe15 -->
+
 ---
 
 ## Troubleshooting
 
 ### "Data Abort" when accessing DDR3
 - **Cause:** DDR3 controller not initialised. The SPL must run first.
-- **Fix:** Boot the board to U-Boot, then use `make download-elf` to load the test app.
+- **Fix:** Put an SD card with U-Boot into the slot and run `make download-elf` again. It waits until U-Boot runs from DDR3 and reports an error if that does not happen.
 
 ### All LEDs blink (test failure)
 - **Cause:** Memory fault detected.
@@ -217,6 +243,10 @@ make download-elf     # load app into DDR3 via JTAG
   - `0x02` = Address-as-data
   - `0x04` = Alternating patterns
   - `0x07` / `0x0F` (tutorial 15) = Cross-verification failure
+
+### The FPGA reports "done", but its data is not in DDR3 (tutorial 15)
+- **Cause 1:** The bus master took `waitrequest = '0'` for "accepted" without asserting `write`. `waitrequest` may be low while the bus is idle. A request is accepted only in a cycle in which it is asserted *and* `waitrequest` is low.
+- **Cause 2:** The port is still in reset, or the DDR3 controller has not taken over the port settings of the FPGA design. `hps_restart ddr3` in `common/openocd/hps_restart.tcl` does both (registers `FPGAPORTRST` and `STATICCFG`); in U-Boot the command is `bridge enable`.
 
 ### FPGA test master never completes (tutorial 15)
 - **Cause:** F2H SDRAM bridge not properly reset, or bridge clock not connected.

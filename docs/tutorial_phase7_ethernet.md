@@ -47,21 +47,18 @@ The FPGA design is **reused unchanged** from project `10_linux_led` (Phase 6). T
 
 | Requirement | Details |
 |---|---|
-| **Phase 6 complete** | Project `10_linux_led` must have been built — the `de10_nano.rbf` bitstream must exist |
-| **Host tools** | `wget`, `tar`, `make`, `gcc`, `mtools`, Python 3 (for PC client and `make test`) |
-| **Docker** | `cvsoc/quartus:23.1` image (for `make server-cross` cross-compile iterations only) |
+| **Phase 6 complete** | `make rbf` uses the bitstream of `10_linux_led` and builds it if it is missing |
+| **Host tools** | `wget`, `tar`, `make`, `gcc` and `g++` up to version 14, `mtools`, Python 3 with `venv` (`sudo apt install python3-venv`) |
+| **Tools image** | The Docker image `cvsoc/tools:1.0` with the ARM compiler, for `make server-cross`: `make -C workbench tools-image` |
 | **Repository** | `git clone` of `bleviet/cvsoc`; phases 0–6 complete |
 | **Board** | Terasic DE10-Nano (Cyclone V `5CSEBA6U23I7`) |
 | **SD card** | MicroSD card (≥512 MB) and a card reader |
 | **Ethernet** | USB-to-Ethernet adapter or direct Ethernet cable between PC and DE10-Nano |
 | **Serial console** | USB-UART adapter connected to DE10-Nano UART header (115200 8N1) — only needed for first-boot SSH setup |
 
-Verify the Phase 6 bitstream exists before continuing:
+<!-- run: setup -->
 
-```bash
-ls 10_linux_led/de10_nano.rbf
-# Must exist. Run 'make rbf' in 10_linux_led/ if missing.
-```
+<!-- run: tools -->
 
 > **Where do commands run?** This tutorial involves three environments. Code
 > blocks are annotated with 🖥️ **Host**, 🐳 **Docker**, or 📟 **Target** when
@@ -69,12 +66,12 @@ ls 10_linux_led/de10_nano.rbf
 >
 > | Environment | What | Examples |
 > |---|---|---|
-> | 🖥️ **Host** (your Linux / WSL2 machine) | Building, flashing SD card, running Python client | `make buildroot`, `make flash`, `python3 client/send_led_pattern.py` |
-> | 🐳 **Docker** (`cvsoc/quartus:23.1`) | Quick cross-compile for iteration | `make server-cross` |
+> | 🖥️ **Host** (your Linux / WSL2 machine) | Building, flashing SD card, running Python client | `make buildroot`, `make flash`, `make set-led` |
+> | 🐳 **Docker** (`cvsoc/tools:1.0`) | Quick cross-compile for iteration | `make server-cross` |
 > | 📟 **Target** (DE10-Nano via serial or SSH) | Verification only — `led_server` starts automatically | `ps aux`, `cat /var/log/led_server.log` |
 >
-> Unlike Phase 6, **no Quartus tools are required**: `make rbf` copies the existing bitstream
-> from Phase 6. The only Docker call in this project is `make server-cross`, and even that
+> **No Quartus tools are required** if Phase 6 is built: `make rbf` copies its
+> bitstream. The only Docker call in this project is `make server-cross`, and even that
 > is only needed for manual server iteration — a full `make buildroot` uses the host Buildroot
 > cross-compiler.
 
@@ -215,7 +212,9 @@ Copying FPGA bitstream from Phase 6...
 FPGA bitstream: /path/to/cvsoc/11_ethernet_hps_led/de10_nano.rbf
 ```
 
-> **If Phase 6 has not been built:** `make rbf` will fail with `ERROR: 10_linux_led/de10_nano.rbf not found`. Run `make rbf` in `10_linux_led/` first (that step does require Docker + Quartus).
+> **If Phase 6 has not been built:** `make rbf` first converts the bitstream in `10_linux_led/`. That needs Quartus.
+
+<!-- run: rbf -->
 
 ---
 
@@ -246,9 +245,11 @@ This single command:
 5. Installs the `S30fpga_load` and `S40led_server` init scripts into the rootfs
 6. Runs `genimage` to assemble the final SD card image
 
-> **First build time:** approximately 15–30 minutes. Subsequent builds that only change `led_server.c` take under a minute using `make server-cross` + `scp` (see [Step 8](#step-8--iterate-on-the-server)).
+> **First build time:** approximately 15–30 minutes. Subsequent builds that only change `led_server.c` take under a minute using `make deploy-server` (see [Step 8](#step-8--iterate-on-the-server)).
 
 > **WSL2 note:** The Makefile automatically sanitises `PATH` to remove Windows entries that contain spaces. Buildroot refuses to build if any path component contains a space.
+
+<!-- run: linux -->
 
 ### 2.3 Verify the output
 
@@ -298,6 +299,8 @@ sudo dd if=buildroot-2024.11.1/output/images/sdcard.img of=/dev/sdX bs=4M status
 > ```
 > Then flash `C:\Windows\Temp\sdcard.img` from Windows.
 
+<!-- run: card -->
+
 ---
 
 ## Step 4 — Bring up the host Ethernet interface
@@ -332,6 +335,8 @@ Expected output after the sleep:
 ```
 
 > **Why link-local only?** There is no DHCP server in this setup. The kernel assigns a link-local `fe80::` address automatically via SLAAC as soon as the interface comes up. No additional configuration is needed — the board and the PC can communicate immediately over link-local addresses.
+
+<!-- run: network -->
 
 ---
 
@@ -386,13 +391,28 @@ de10nano login:
 >
 > Log in as `root` with password `root`.
 
+<!-- run: boot -->
+
 ### 5.3 Find the board's IPv6 address
 
-With both interfaces up, use the all-nodes multicast address to discover the board's link-local address:
+With both interfaces up, let the project look for the board:
 
 ```bash
 # 🖥️ Host
-ping6 -c3 -I enx08beac224c03 ff02::1
+make find-board
+```
+
+```
+fe80::2833:8aff:fe95:cb3d%enx08beac224c03: LED server answers, LEDs = 0x00
+```
+
+<!-- run: find -->
+
+It uses the all-nodes multicast address. You can do the same by hand:
+
+```bash
+# 🖥️ Host
+ping -6 -c3 -I enx08beac224c03 ff02::1
 ```
 
 Every IPv6 node on the link replies. The board's address is the `fe80::` address that is *not* your host adapter's own address:
@@ -402,7 +422,7 @@ Every IPv6 node on the link replies. The board's address is the `fe80::` address
 64 bytes from fe80::2833:8aff:fe95:cb3d%enx08beac224c03: ...  ← this is the BOARD
 ```
 
-Note the board address (e.g. `fe80::2833:8aff:fe95:cb3d`) — you will use it in the remaining steps.
+Note the board address with the interface behind it (e.g. `fe80::2833:8aff:fe95:cb3d%enx08beac224c03`) — you will use it in the remaining steps.
 
 > **Alternatively,** read it from the serial console:
 > ```bash
@@ -435,6 +455,8 @@ ssh-copy-id -i ~/.ssh/id_ed25519.pub "root@fe80::2833:8aff:fe95:cb3d%enx08beac22
 
 Subsequent logins use the key and do not require a password.
 
+<!-- run: ssh -->
+
 ### 6.3 Verify SSH works
 
 ```bash
@@ -466,6 +488,8 @@ ssh "root@fe80::2833:8aff:fe95:cb3d%enx08beac224c03" uname -a
 
 ```bash
 # 🖥️ Host
+make set-led BOARD="$BOARD" VAL=0xA5
+# or directly:
 python3 client/send_led_pattern.py --host "$BOARD" --pattern 0xA5
 ```
 
@@ -475,14 +499,20 @@ Expected output:
 SET 0xA5 → status=OK, LED=0xA5
 ```
 
+<!-- run: set -->
+
 The LEDs on the board should immediately show the alternating pattern `1010 0101`.
 
 ### 7.2 Read the current pattern
 
 ```bash
 # 🖥️ Host
+make get-led BOARD="$BOARD"
+# or directly:
 python3 client/send_led_pattern.py --host "$BOARD" --get
 ```
+
+<!-- run: get -->
 
 Expected output:
 
@@ -499,9 +529,11 @@ python3 client/send_led_pattern.py --host "$BOARD" --animate chase
 # Slower speed (200 ms per step)
 python3 client/send_led_pattern.py --host "$BOARD" --animate breathe --speed 200
 
-# Cycle through all built-in animations
+# Cycle through all built-in animations; the same as: make animate BOARD="$BOARD"
 python3 client/send_led_pattern.py --host "$BOARD" --animate all
 ```
+
+<!-- run: animate -->
 
 Available animations:
 
@@ -553,25 +585,25 @@ Output:
 
 ```
 Binary: software/led_server/led_server
-  scp software/led_server/led_server root@<board-ip>:/usr/bin/
+Deploy: make deploy-server BOARD=<board-ip>
 ```
+
+<!-- run: cross -->
 
 ### 8.2 Deploy to the running board
 
 ```bash
-# 🖥️ Host — stop the running server, replace binary, restart
-
-# Step 1: stop the server
-ssh "root@$BOARD" "/etc/init.d/S40led_server stop"
-
-# Step 2: copy new binary to a temp location (avoids ETXTBSY — can't overwrite a running ELF)
-scp software/led_server/led_server "root@$BOARD:/tmp/led_server"
-
-# Step 3: atomically replace and restart
-ssh "root@$BOARD" "mv /tmp/led_server /usr/bin/led_server && chmod +x /usr/bin/led_server && /etc/init.d/S40led_server start"
+# 🖥️ Host — needs your SSH key on the board, see Step 6
+make deploy-server BOARD="$BOARD"
 ```
 
-> **Why `/tmp` first?** Linux prevents overwriting the ELF of a running process (`ETXTBSY` — "text file busy"). Stopping the process, copying to `/tmp`, then using `mv` (atomic rename within the same filesystem) avoids this error.
+This does three things over SSH: it copies the new program to `/tmp` on the board, stops the running server, moves the program to `/usr/bin` and starts it.
+
+> **Why `/tmp` first?** Linux prevents overwriting the ELF of a running process (`ETXTBSY` — "text file busy"). With the program stopped and the new one moved into its place, this cannot happen.
+
+> **Why not `scp`?** Current versions of `scp` use the SFTP protocol, and Dropbear on the board has no SFTP server. `scp -O` uses the old protocol and works. A link-local IPv6 address needs brackets then: `scp -O file "root@[$BOARD]:/tmp/"`.
+
+<!-- run: deploy -->
 
 ### 8.3 Run the protocol unit tests (no board required)
 
@@ -579,6 +611,8 @@ ssh "root@$BOARD" "mv /tmp/led_server /usr/bin/led_server && chmod +x /usr/bin/l
 # 🖥️ Host
 make test
 ```
+
+<!-- run: test -->
 
 This runs `client/test_protocol.py` which tests request encoding, response decoding, and error handling without a board or network connection.
 
@@ -754,10 +788,10 @@ passwd root   # set a password interactively
 You cannot overwrite the ELF of a running process. Stop the service first:
 
 ```bash
-ssh "root@$BOARD" "/etc/init.d/S40led_server stop"
-scp software/led_server/led_server "root@$BOARD:/tmp/led_server"
-ssh "root@$BOARD" "mv /tmp/led_server /usr/bin/led_server && chmod +x /usr/bin/led_server && /etc/init.d/S40led_server start"
+make deploy-server BOARD="$BOARD"
 ```
+
+The target does that for you.
 
 ### Build fails: `You seem to have a path with spaces`
 
@@ -843,15 +877,11 @@ Both servers — the original `led_server` on port 5005 and the new `led_server_
 
 ### Prerequisites for Phase 7.5
 
-Phase 7 must be complete: the board is running, `led_server` is reachable on port 5005, and `make server-cross` works. Install the Python tooling on your host once:
+Phase 7 must be complete: the board is running, `led_server` is reachable on port 5005, and `make server-cross` works. The Python packages are installed by `make` when they are first needed, into `11_ethernet_hps_led/.venv/` and not into your system:
 
-```bash
-# 🖥️ Host
-pip install nanopb grpcio-tools
-```
-
-- `nanopb` provides the stub generator (`nanopb_generator.py`) that turns `.proto` files into C encoder/decoder code.
-- `grpcio-tools` bundles a copy of `protoc` accessible as `python -m grpc_tools.protoc`, which generates the Python classes.
+- `protobuf` encodes and decodes the messages in the Python client.
+- `nanopb` provides the stub generator (`nanopb_generator.py`) that turns `.proto` files into C encoder/decoder code. Only `make proto` needs it.
+- `grpcio-tools` bundles a copy of `protoc` accessible as `python -m grpc_tools.protoc`, which generates the Python classes. Only `make proto` needs it.
 
 > **Note:** The generated stubs (`led_command.pb.c`, `led_command.pb.h`, `led_command_pb2.py`) are already committed to the repository. You only need to re-run `make proto` if you modify `proto/led_command.proto`.
 
@@ -941,9 +971,9 @@ Proto generation complete.
   client/led_command_pb2.py
 ```
 
-The `make proto` target handles two quirks automatically:
-1. **Output directory flattening** — nanopb places generated files in a `proto/` subdirectory; the Makefile moves them up one level into `software/led_server/`.
-2. **Include path fix** — the generated `led_command.pb.c` initially contains `#include "proto/led_command.pb.h"`, which is wrong after the move; a `sed` call corrects it to `#include "led_command.pb.h"`.
+The generator runs inside the `proto/` directory. If it is called from elsewhere with `proto/led_command.proto`, nanopb writes to a `proto/` subdirectory and puts `#include "proto/led_command.pb.h"` into the C file.
+
+<!-- run: proto -->
 
 ---
 
@@ -954,14 +984,14 @@ The `make proto` target handles two quirks automatically:
 make server-pb-cross
 ```
 
-This runs the same Docker cross-compiler (`arm-linux-gnueabihf-gcc` inside `cvsoc/quartus:23.1`) that you used in Step 8, but compiles five source files: `led_server_pb.c`, `led_command.pb.c`, and the three nanopb runtime files bundled in `software/led_server/nanopb/`.
+This runs the same Docker cross-compiler (`arm-linux-gnueabihf-gcc` inside `cvsoc/tools:1.0`) that you used in Step 8, but compiles five source files: `led_server_pb.c`, `led_command.pb.c`, and the three nanopb runtime files bundled in `software/led_server/nanopb/`.
 
 ```
 Binary: software/led_server/led_server_pb
-Deploy to board (replace $BOARD with your board address):
-  scp software/led_server/led_server_pb root@$BOARD:/usr/bin/
-  ssh root@$BOARD 'chmod +x /usr/bin/led_server_pb && led_server_pb &'
+Deploy: make deploy-server-pb BOARD=<board-ip>
 ```
+
+<!-- run: cross-pb -->
 
 **Why bundle the nanopb runtime?**
 
@@ -986,21 +1016,16 @@ Set your board address in a shell variable to avoid repetition:
 export BOARD="fe80::2833:8aff:fe95:cb3d%enx08beac224c03"
 ```
 
-Copy the binary. Note that SCP requires **bracket notation** for link-local IPv6 addresses:
+Install the program and start it. It runs on port **5006**, leaving the original `led_server` on 5005 untouched:
 
 ```bash
 # 🖥️ Host
-scp software/led_server/led_server_pb \
-    "root@[$BOARD]:/usr/bin/led_server_pb"
+make deploy-server-pb BOARD="$BOARD"
 ```
 
-Start the server on the board. It runs on port **5006**, leaving the original `led_server` on 5005 untouched:
+<!-- run: deploy-pb -->
 
-```bash
-# 🖥️ Host
-ssh -6 "root@$BOARD" \
-    "chmod +x /usr/bin/led_server_pb && led_server_pb &"
-```
+Its output is in `/var/log/led_server_pb.log` on the board:
 
 ```
 LED protobuf server listening on UDP port 5006
@@ -1031,46 +1056,51 @@ The protobuf client (`send_led_pattern_pb.py`) has an identical CLI to the Phase
 **Set a pattern:**
 
 ```bash
-# 🖥️ Host — from 11_ethernet_hps_led/client/
-python3 send_led_pattern_pb.py \
-    --host "$BOARD" --pattern 0xA5
+# 🖥️ Host — from 11_ethernet_hps_led/
+make set-led-pb BOARD="$BOARD" VAL=0xA5
 ```
 
 ```
 SET 0xA5 → status=OK, LED=0xA5
 ```
 
+<!-- run: set-pb -->
+
 **Read the current pattern:**
 
 ```bash
 # 🖥️ Host
-python3 send_led_pattern_pb.py \
-    --host "$BOARD" --get
+make get-led-pb BOARD="$BOARD"
 ```
 
 ```
 Current LED pattern: 0xA5 (status: OK)
 ```
 
+<!-- run: get-pb -->
+
 **Run an animation:**
 
 ```bash
 # 🖥️ Host
-python3 send_led_pattern_pb.py \
-    --host "$BOARD" --animate chase --speed 80
+make animate-pb BOARD="$BOARD" ANIMATION=chase
+# or directly, with another speed:
+.venv/bin/python3 client/send_led_pattern_pb.py --host "$BOARD" --animate chase --speed 80
 ```
 
 ```
 Running animation 'chase' at 80 ms/step (protobuf) — Ctrl+C to stop
 ```
 
+<!-- run: animate-pb -->
+
 **Compare raw and protobuf side-by-side** — both servers are running, so you can target either port:
 
 ```bash
 # 🖥️ Host — Phase 7 raw protocol (port 5005)
-python3 send_led_pattern.py    --host "$BOARD" --pattern 0x0F
+make set-led    BOARD="$BOARD" VAL=0x0F
 # 🖥️ Host — Phase 7.5 protobuf  (port 5006)
-python3 send_led_pattern_pb.py --host "$BOARD" --pattern 0xF0
+make set-led-pb BOARD="$BOARD" VAL=0xF0
 ```
 
 > **What happens if you send a raw 2-byte packet to the protobuf server?**
@@ -1087,6 +1117,8 @@ Phase 7.5 ships with 24 unit tests that cover encoding, decoding, round-trips, s
 # 🖥️ Host — from 11_ethernet_hps_led/
 make test-pb
 ```
+
+<!-- run: test-pb -->
 
 ```
 test_all_animations_defined (TestAnimations) ... ok
@@ -1232,14 +1264,7 @@ Generated by `python -m grpc_tools.protoc`. Contains the `LedCommand`, `LedRespo
 
 #### `ModuleNotFoundError: No module named 'led_command_pb2'`
 
-The Python stubs are missing or you are running from the wrong directory. Either run from `client/`:
-
-```bash
-cd 11_ethernet_hps_led/client
-python3 send_led_pattern_pb.py ...
-```
-
-Or regenerate the stubs:
+The Python stubs are missing. Regenerate them:
 
 ```bash
 # 🖥️ Host — from 11_ethernet_hps_led/
@@ -1250,10 +1275,10 @@ make proto
 
 1. Verify `led_server_pb` is running: `ssh -6 "root@$BOARD" "ps aux | grep led_server_pb"`
 2. Confirm you are targeting **port 5006**, not 5005: `--port 5006` (default for `send_led_pattern_pb.py`)
-3. Check the board's server log. Because `led_server_pb` was started with `&` (background), its stdout may not be visible. Restart it in the foreground for debugging:
+3. Check the board's server log `/var/log/led_server_pb.log`, or restart the server in the foreground for debugging:
    ```bash
    # 📟 Target
-   led_server_pb
+   killall led_server_pb; led_server_pb
    ```
 
 #### `ERR_DECODE_FAIL` returned instead of `OK`
@@ -1262,12 +1287,10 @@ This happens when the server receives bytes it cannot parse as a valid `LedComma
 
 #### `make server-pb-cross` fails: `arm-linux-gnueabihf-gcc: not found`
 
-The cross-compiler lives inside the Docker image. Ensure Docker is running and the `cvsoc/quartus:23.1` image is available:
+The cross-compiler is in the Docker image `cvsoc/tools:1.0`. Make sure that Docker runs, and build the image if it is missing:
 
 ```bash
-docker images cvsoc/quartus
-# If not present, build it:
-make -C common/docker
+make -C workbench tools-image
 ```
 
 ---
@@ -1341,19 +1364,14 @@ The **gateway** is the only new host-side component. It runs on your PC and acts
 
 Because UDP datagrams are exchanged in an `asyncio` executor thread, the event loop is never blocked and multiple browsers can connect simultaneously.
 
-### Step 1 — Install dashboard dependencies
+### Step 1 — Check the requirements
 
-```bash
-# 🖥️ Host — from 11_ethernet_hps_led/
-pip3 install -r dashboard/requirements.txt
-```
-
-This installs two Python packages:
+`make dashboard` installs two Python packages into `11_ethernet_hps_led/.venv/` when it is first run:
 
 | Package | Version | Purpose |
 |---|---|---|
 | `websockets` | ≥ 10.0 | WebSocket server for browser clients |
-| `protobuf` | ≥ 4.0 | LedCommand/LedResponse encoding for the UDP bridge |
+| `protobuf` | ≥ 6.31.1 | LedCommand/LedResponse encoding for the UDP bridge |
 
 > **Note:** `led_server_pb` must already be running on the board (port 5006). Verify with:
 > ```bash
@@ -1377,6 +1395,8 @@ Replace the `BOARD=` value with your board's IPv6 (or IPv4) address. The gateway
 23:45:29  INFO  WebSocket  →  ws://localhost:8081  (internal)
 23:45:29  INFO  Press Ctrl+C to stop.
 ```
+
+<!-- run: dashboard -->
 
 ### Step 3 — Open the browser
 
@@ -1439,6 +1459,8 @@ The gateway's protobuf helper functions (`pb_encode`, `pb_decode`) are tested wi
 # 🖥️ Host — from 11_ethernet_hps_led/
 make test-dashboard
 ```
+
+<!-- run: test-dashboard -->
 
 ```
 test_all_patterns_preserved ... ok
@@ -1568,7 +1590,7 @@ make dashboard BOARD=<board-ip>
 If another process already uses port 8081, change it:
 
 ```bash
-python3 dashboard/gateway.py --host <board-ip> --ws-port 8082 --http-port 8083
+.venv/bin/python3 dashboard/gateway.py --host <board-ip> --ws-port 8082 --http-port 8083
 ```
 
 #### LED state never updates / "UDP timeout" in the log

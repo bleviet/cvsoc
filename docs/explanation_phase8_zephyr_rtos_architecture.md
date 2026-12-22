@@ -107,10 +107,10 @@ In `12_zephyr_led/app/boards/cyclonev_socdk.overlay`, look at the `buttons` node
 buttons {
     compatible = "gpio-keys";
     key0: key_0 {
-        gpios = <&gpio1 25 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+        gpios = <&gpio1 25 (GPIO_ACTIVE_LOW)>;
     };
     key1: key_1 {
-        gpios = <&gpio1 26 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+        gpios = <&gpio1 26 (GPIO_ACTIVE_LOW)>;
     };
 };
 ```
@@ -168,14 +168,15 @@ In `button_pressed()` (registered via `gpio_add_callback()`):
 
 ---
 
-## 5. Why Zephyr Flashing Uses Phase 6's `u-boot-spl` Over JTAG
+## 5. Why Loading Zephyr Over JTAG Needs U-Boot
 
-When you run `make flash` (or `west flash`) in `12_zephyr_led/`, OpenOCD executes a two-stage JTAG load sequence:
-1. First, OpenOCD loads **`u-boot-spl`** into OCRAM (`0xFFFF0000`), sets a breakpoint after SDRAM initialization, and lets the Cortex-A9 run it.
-2. Second, once the SPL hits the breakpoint (meaning the **1 GB DDR3 controller is calibrated and live** and the **HPS-to-FPGA bridges are released**), OpenOCD loads `build/zephyr/zephyr.elf` into DDR3 and jumps to Zephyr's entry point!
+When you run `make flash` in `12_zephyr_led/`, OpenOCD does this:
+1. It restarts the HPS. The boot ROM starts U-Boot from the SD card, and U-Boot calibrates the **1 GB DDR3 controller** and starts the clocks.
+2. As soon as U-Boot runs from the DDR3, OpenOCD halts the Cortex-A9 and turns off the MMU and the caches.
+3. It maps the DDR3 to address `0x0`, releases the **HPS-to-FPGA bridges** and the GPIO blocks from reset, and turns off the watchdog. U-Boot had no time to do that.
+4. It loads `build/zephyr/zephyr.bin` to address `0x0` and starts it at the reset vector.
 
-**Why does this work whether or not a Linux SD card is plugged into the DE10-Nano?**
-Because JTAG (`SOCVHPS` `@1` TAP) has direct hardware authority over the Cortex-A9 core! Even if the board booted Linux from the SD card 5 minutes ago, the moment OpenOCD connects over JTAG, it halts the ARM CPU (`halt`), overwrites OCRAM/DDR3 with the SPL and `zephyr.elf`, and redirects the Program Counter (`PC`) to Zephyr—without ever touching the SD card.
+**Why the restart?** If Linux is running, its MMU, caches and interrupts are on, and it has locked the debug registers of the CPU. After a restart, the state is the same every time. Linux ends, but nothing is written to the SD card. Without an SD card with U-Boot, nobody sets up the DDR3, and `make flash` stops with an error message.
 
 ---
 

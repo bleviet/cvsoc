@@ -36,8 +36,12 @@ This is the simplest possible complete FPGA project for the DE10-Nano: no proces
 Build the Docker image if you have not yet:
 
 ```bash
-docker build -t cvsoc/quartus:23.1 common/docker/
+make -C workbench quartus-image
 ```
+
+<!-- run: setup -->
+
+<!-- run: image -->
 
 ---
 
@@ -177,8 +181,10 @@ This tells the Quartus timing analyser what frequency to target. Without it, the
 
 The Makefile has two layers:
 
-1. **Build targets** (`project`, `compile`, `check_timing`) — run inside the Docker container where Quartus tools are in `PATH`.
-2. **Programming targets** (`program-sof`, `usb-wsl`, `usb-windows`) — run on the WSL2 host and invoke Docker or `usbipd.exe` as appropriate.
+1. **Build targets** (`project`, `compile`, `check_timing`) — run the Quartus tools, from a local install or in the Docker container.
+2. **Programming targets** (`program-sof`, `jtag-chain`, `usb-wsl`, `usb-windows`) — attach the USB-Blaster with `usbipd.exe` on WSL2, then use it the same way.
+
+You always call `make` on the host; it picks where each tool runs.
 
 ---
 
@@ -189,24 +195,28 @@ Navigate to the repository root in your WSL2 terminal.
 ### 3.1 Create the project and compile
 
 ```bash
-docker run --rm -v $(pwd):/work cvsoc/quartus:23.1 \
-  bash -c "cd /work/00_led_blinking/quartus && make all"
+make all -C 00_led_blinking/quartus
 ```
 
-`make all` runs three targets in order:
+<!-- run: build -->
 
-1. `project` — creates `.qpf` and `.qsf` project files via `quartus_sh -t`
-2. `compile` — runs the full Quartus compilation flow (analysis → synthesis → fit → assemble → STA)
-3. `check_timing` — reads the STA report and fails if any critical paths have negative slack
+Run `make` on the host, not inside the container: the Makefile uses a local Quartus if there is one, and starts the Docker container otherwise.
+
+`make all` does three things in order:
+
+1. **Project** — creates `.qpf` and `.qsf` project files via `quartus_sh -t`
+2. **Compile** — runs the full Quartus compilation flow (analysis → synthesis → fit → assemble → STA)
+3. **Timing check** — reads the STA report and fails if any critical paths have negative slack
 
 The compile step will take **3–8 minutes** depending on your machine.
 
 Expected output at the end:
 
 ```
-Info (332119): Timing requirements met.
-Info (144001): Generated bitstream file "de10_nano.sof"
 Info: Quartus Prime Shell was successful. 0 errors, N warnings
+Timing clean.
+Worst-case hold slack: ...
+Worst-case setup slack: ...
 ```
 
 ### 3.2 Verify the bitstream exists
@@ -231,16 +241,18 @@ usbipd.exe list
 #   usbipd bind --busid 2-4
 
 # Attach to WSL2
-cd 00_led_blinking/quartus
-make usb-wsl USBIPD_BUSID=2-4
+make usb-wsl -C 00_led_blinking/quartus USBIPD_BUSID=2-4
 ```
 
-Verify Docker can see the USB-Blaster:
+<!-- run: usb -->
+
+Verify that Quartus can see the board:
 
 ```bash
-docker run --rm --privileged -v /dev/bus/usb:/dev/bus/usb cvsoc/quartus:23.1 \
-  bash -c 'jtagd && sleep 2 && jtagconfig'
+make jtag-chain -C 00_led_blinking/quartus USBIPD_BUSID=2-4
 ```
+
+<!-- run: jtag -->
 
 Expected:
 
@@ -260,6 +272,8 @@ If you see "No JTAG hardware available", check that the board is powered on and 
 make program-sof -C 00_led_blinking/quartus USBIPD_BUSID=2-4
 ```
 
+<!-- run: program -->
+
 Expected output:
 
 ```
@@ -270,6 +284,8 @@ Info (209011): Successfully performed operation(s)
 ```
 
 **Observe the board:** All eight LEDs (`LED[7:0]`) should be blinking simultaneously at 1 Hz.
+
+<!-- run: observe -->
 
 > **FPGA configuration is volatile.** The `.sof` programs the FPGA's SRAM-based configuration cells, which are lost when power is removed. The LEDs will stop blinking after a power cycle. To persist across power cycles, you would need to write to the board's flash in Active Serial (AS) mode — that is outside the scope of this tutorial.
 
@@ -294,11 +310,13 @@ entity led_blinking is
 Then rebuild and reprogram:
 
 ```bash
-docker run --rm -v $(pwd):/work cvsoc/quartus:23.1 \
-  bash -c "cd /work/00_led_blinking/quartus && make compile"
-
+make all -C 00_led_blinking/quartus
 make program-sof -C 00_led_blinking/quartus USBIPD_BUSID=2-4
 ```
+
+<!-- run: build -->
+
+<!-- run: program -->
 
 ### Make each LED blink at a different rate
 
@@ -327,7 +345,7 @@ led_inst_1 : entity work.led_blinking
 | Generate statement (structural instantiation) | `de10_nano_top.vhd` |
 | TCL-based scriptable project | `de10_nano_project.tcl` |
 | SDC timing constraints | `de10_nano.sdc` |
-| Docker-based build | `Makefile` — `make project compile` inside container |
+| Build with local or Docker Quartus | `Makefile` — `make all` |
 | JTAG programming from WSL2 | `Makefile` — `make program-sof` with `jtagd` + `quartus_pgm` |
 
 ---

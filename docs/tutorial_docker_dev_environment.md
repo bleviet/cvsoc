@@ -80,6 +80,12 @@ Our custom image solves both problems by baking the ARM toolchain in at build ti
 
 ## Step 1 — Pull the upstream image
 
+> **`raetro/quartus:23.1` is no longer on Docker Hub** (December 2026: `manifest unknown`). If you do not have it, run `make -C workbench quartus-image`. It builds the image from `raetro/quartus:21.1` instead, the last version that is still there. The image keeps the name `cvsoc/quartus:23.1`, because the Makefiles use that name. Quartus 21.1 has the same Nios II tools.
+>
+> For another base image with Quartus in `/opt/intelFPGA`: `docker build --build-arg BASE_IMAGE=<image> -t cvsoc/quartus:23.1 common/docker/`
+>
+> You can also install Quartus Prime Lite in `~/tools/altera_lite/<version>std`; the Makefiles find it there. Version 25.1 builds every phase except the Nios II projects.
+
 If you do not already have `raetro/quartus:23.1` locally, pull it now. This is the only step that requires a large download.
 
 ```bash
@@ -405,7 +411,7 @@ Docker is not running. Start Docker Desktop or run `sudo systemctl start docker`
 
 ### `manifest unknown` when pulling `raetro/quartus:23.1`
 
-The image name might have changed upstream. Check [hub.docker.com/r/raetro/quartus](https://hub.docker.com/r/raetro/quartus) for the current tag list.
+The image was removed from Docker Hub; see the note in the pull step for the alternatives. Check [hub.docker.com/r/raetro/quartus](https://hub.docker.com/r/raetro/quartus) for the current tag list.
 
 ### `apt-get` fails with `Certificate verification failed`
 
