@@ -23,13 +23,7 @@ include ../../common/make/quartus-version.mk
 HPS_IP   ?= 192.168.1.100
 HPS_USER ?= root
 
-UNAME_SHIM  = $(REPO_ROOT)/common/docker/uname_shim.sh
-OPENOCD_CFG = ../scripts/de10_nano_hps.cfg
 
-# Debug/download targets always run in the 23.1 container: only its Altera
-# openocd (with the uname shim) supports the DE10-Nano USB-Blaster II, and they
-# run via docker regardless of the effective QUARTUS_RUNNER.
-DEBUG_IMAGE ?= cvsoc/quartus:23.1
 
 # qsys-generate must find the custom ddr3_test_master component, whose TCL
 # descriptor lives in ../qsys/.  The trailing "$$" preserves the original
@@ -102,31 +96,23 @@ app:
 
 check_timing:
 	$(call QTOOL,python3 $(QROOT)/00_led_blinking/scripts/check_timing_slacks.py \
-	  $(REVISION_NAME).sta.rpt 2>/dev/null || true)
+	  $(REVISION_NAME).sta.rpt)
 
 program-sof: usb-ready $(REVISION_NAME).sof
-	$(QUARTUS_PROGRAM)
+	$(QUARTUS_PROGRAM_HPS)
 
-# download-elf: run inside the 23.1 container using Altera's openocd with the
-# DE10-Nano USB-Blaster II (uname shim required by the OpenOCD support files).
+# The DDR3 controller must be set up first, which U-Boot does. So this restarts
+# the HPS and halts it in U-Boot: an SD card with U-Boot (Phase 6) must be in
+# the slot (see common/openocd/hps_restart.tcl).
 download-elf: usb-ready $(APP_DIR)/ddr3_fpga_hps.elf
-	docker run --rm --user $$(id -u):$$(id -g) --privileged \
-	  -v $(REPO_ROOT):/work \
-	  -v $(UNAME_SHIM):/usr/local/bin/uname:ro \
-	  $(DEBUG_IMAGE) \
-	  bash -c '\
-	    /opt/intelFPGA/quartus/bin/jtagd && sleep 2 && \
-	    /opt/intelFPGA/quartus/bin/openocd \
-	      -f /work/$(PROJECT_NAME)/scripts/de10_nano_hps.cfg \
-	      -c "init" \
-	      -c "halt" \
-	      -c "wait_halt 5000" \
-	      -c "load_image /work/$(PROJECT_NAME)/software/app/ddr3_fpga_hps.bin 0x00100000 bin" \
-	      -c "arm mcr 15 0 7 5 0 0" \
-	      -c "resume 0x00100000" \
-	      -c "shutdown" && \
-	    echo "Done: DDR3 FPGA+HPS test application is running."; \
-	    kill $$(pgrep jtagd) 2>/dev/null || true'
+	$(HPS_OPENOCD) \
+	  -c "init" \
+	  -c "hps_restart ddr3" \
+	  -c "load_image $(REPO_ROOT)/$(PROJECT_NAME)/software/app/ddr3_fpga_hps.bin 0x00100000 bin" \
+	  -c "arm mcr 15 0 7 5 0 0" \
+	  -c "resume 0x00100000" \
+	  -c "shutdown"
+	@echo "Done: DDR3 FPGA+HPS test application is running."
 
 deploy-elf: $(APP_DIR)/ddr3_fpga_hps.elf
 	scp $(APP_DIR)/ddr3_fpga_hps.elf $(APP_DIR)/ddr3_fpga_hps.bin \

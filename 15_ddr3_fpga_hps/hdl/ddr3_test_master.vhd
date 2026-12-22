@@ -74,6 +74,12 @@ architecture rtl of ddr3_test_master is
   signal done           : std_logic := '0';
   signal has_error      : std_logic := '0';
 
+  -- Copies of avm_write and avm_read: a request is accepted only in a cycle in
+  -- which it is asserted and waitrequest is low. waitrequest alone says nothing:
+  -- it may be low while the bus is idle.
+  signal write_req      : std_logic := '0';
+  signal read_req       : std_logic := '0';
+
   -- Convenience aliases
   signal start_bit      : std_logic;
   signal mode_bit       : std_logic;  -- 0=write, 1=read+verify
@@ -88,6 +94,9 @@ begin
   target_length <= unsigned(reg_length);
   current_addr  <= unsigned(reg_base_addr) + (word_counter(29 downto 0) & "00");  -- byte address
   expected_data <= std_logic_vector(unsigned(reg_pattern) + word_counter);
+
+  avm_write <= write_req;
+  avm_read  <= read_req;
 
   -- Always enable all 4 bytes
   avm_byteenable <= "1111";
@@ -157,15 +166,15 @@ begin
       running      <= '0';
       done         <= '0';
       has_error    <= '0';
-      avm_read     <= '0';
-      avm_write    <= '0';
+      read_req     <= '0';
+      write_req    <= '0';
       avm_address  <= (others => '0');
       avm_writedata <= (others => '0');
 
     elsif rising_edge(clk) then
       -- Default: de-assert master signals
-      avm_read  <= '0';
-      avm_write <= '0';
+      read_req  <= '0';
+      write_req <= '0';
 
       case state is
 
@@ -193,10 +202,10 @@ begin
         when S_WRITE =>
           avm_address   <= std_logic_vector(current_addr);
           avm_writedata <= expected_data;
-          avm_write     <= '1';
+          write_req     <= '1';
 
-          if avm_waitrequest = '0' then
-            avm_write <= '0';
+          if write_req = '1' and avm_waitrequest = '0' then
+            write_req <= '0';
             if word_counter + 1 >= target_length then
               state <= S_DONE;
             else
@@ -212,10 +221,10 @@ begin
         -- issuing a duplicate read that produced two readdatavalid pulses.
         when S_READ =>
           avm_address <= std_logic_vector(current_addr);
-          avm_read    <= '1';
+          read_req    <= '1';
 
-          if avm_waitrequest = '0' then
-            avm_read <= '0';
+          if read_req = '1' and avm_waitrequest = '0' then
+            read_req <= '0';
             state    <= S_READ_WAIT;
           end if;
 
