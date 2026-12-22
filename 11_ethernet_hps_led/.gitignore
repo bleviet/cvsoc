@@ -7,3 +7,6 @@ software/led_server/led_server_pb
 buildroot-*/
 *.img
 *.dtbo
+
+# Python packages installed by make
+.venv/

@@ -26,6 +26,8 @@ QUARTUS_SUPPORTED ?= 23.1 25.1
 NEEDS_SOFTWARE_TOOLS ?= 1
 
 include ../common/make/quartus-version.mk
+include ../common/make/buildroot-host.mk
+include ../common/make/board-ssh.mk
 
 # ── FPGA bitstream (reused from Phase 6 / 05_hps_led) ───────────────────────
 # Phase 6 converts the .sof; Phase 7 reuses it unchanged.
@@ -45,17 +47,19 @@ SDCARD_IMG        := $(BR2_OUTPUT_DIR)/images/sdcard.img
 ARM_CC ?= arm-linux-gnueabihf-gcc
 
 # ── nanopb generator (used by 'make proto') ───────────────────────────────────
-NANOPB_GEN := $(shell python3 -c \
-    "import nanopb, os; print(os.path.join(os.path.dirname(nanopb.__file__), \
-    'generator', 'nanopb_generator.py'))" 2>/dev/null)
+NANOPB_GEN = $$($(VENV_PY) -c "import nanopb, os; \
+    print(os.path.join(os.path.dirname(nanopb.__file__), 'generator', 'nanopb_generator.py'))")
 
-NANOPB_C_DIR := $(shell python3 -c \
-    "import nanopb, os; print(os.path.join(os.path.dirname(nanopb.__file__), \
-    'generator', 'proto'))" 2>/dev/null)
+# ── Python packages ──────────────────────────────────────────────────────────
+# protobuf and websockets go into a virtual environment in this directory:
+# current distributions do not let pip install into the system's Python.
+VENV    := $(PROJECT_DIR)/.venv
+VENV_PY := $(VENV)/bin/python3
 
 .PHONY: all rbf buildroot-download buildroot-config buildroot sdcard \
-        proto server-cross server-pb-cross test test-pb \
-        dashboard test-dashboard flash clean help
+        proto server-cross server-pb-cross deploy-server deploy-server-pb \
+        venv find-board set-led get-led animate set-led-pb get-led-pb animate-pb \
+        test test-pb dashboard test-dashboard flash clean help
 
 all: rbf buildroot
 
@@ -67,6 +71,13 @@ help:
 	@echo "  proto            — Regenerate C/Python stubs from proto/led_command.proto"
 	@echo "  server-cross     — ARM cross-compile of led_server  (raw protocol, port 5005)"
 	@echo "  server-pb-cross  — ARM cross-compile of led_server_pb (protobuf, port 5006)"
+	@echo "  deploy-server    — Install and restart led_server on the board (BOARD=<ip>)"
+	@echo "  deploy-server-pb — Install and start led_server_pb on the board (BOARD=<ip>)"
+	@echo "  find-board       — Show the devices on the network and which one runs led_server"
+	@echo "  set-led          — Set the LEDs (BOARD=<ip> VAL=0xA5); set-led-pb uses protobuf"
+	@echo "  get-led          — Read the LEDs (BOARD=<ip>); get-led-pb uses protobuf"
+	@echo "  animate          — Play an animation (BOARD=<ip>); animate-pb uses protobuf"
+	@echo "  venv             — Install the Python packages into .venv/"
 	@echo "  dashboard        — Install Python deps and start the Phase 7.6 web dashboard"
 	@echo "  test             — Run Phase 7 Python unit tests (no board required)"
 	@echo "  test-pb          — Run Phase 7.5 protobuf unit tests (no board required)"
@@ -118,14 +129,14 @@ CLEAN_PATH := $(shell echo "$$PATH" | tr ':' '\n' | grep -v ' ' | paste -sd:)
 
 # ── Buildroot configuration ──────────────────────────────────────────────────
 buildroot-config: $(BUILDROOT_DIR)/Makefile
-	PATH="$(CLEAN_PATH)" $(MAKE) -C $(BUILDROOT_DIR) \
+	PATH="$(CLEAN_PATH)" $(MAKE) -C $(BUILDROOT_DIR) $(BUILDROOT_HOST) \
 	    BR2_EXTERNAL=$(BR2_EXTERNAL_DIR) de10_nano_defconfig
 
 # ── Buildroot full build ──────────────────────────────────────────────────────
 buildroot: rbf buildroot-config
-	PATH="$(CLEAN_PATH)" $(MAKE) -C $(BUILDROOT_DIR) \
+	PATH="$(CLEAN_PATH)" $(MAKE) -C $(BUILDROOT_DIR) $(BUILDROOT_HOST) \
 	    fpga-led-dirclean fpga-mgr-load-dirclean led-server-dirclean
-	PATH="$(CLEAN_PATH)" $(MAKE) -C $(BUILDROOT_DIR)
+	PATH="$(CLEAN_PATH)" $(MAKE) -C $(BUILDROOT_DIR) $(BUILDROOT_HOST)
 	@echo ""
 	@echo "═══════════════════════════════════════════════════════════════════"
 	@echo "  Build complete!"
@@ -149,7 +160,7 @@ server-cross:
 	    -o software/led_server/led_server \
 	    software/led_server/led_server.c)
 	@echo "Binary: software/led_server/led_server"
-	@echo "  scp software/led_server/led_server root@<board-ip>:/usr/bin/"
+	@echo "Deploy: make deploy-server BOARD=<board-ip>"
 
 # ── Standalone cross-compile (Phase 7.5: protobuf server) ────────────────────
 # Cross-compiles led_server_pb using the nanopb runtime bundled in
@@ -167,28 +178,28 @@ server-pb-cross:
 	    software/led_server/nanopb/pb_common.c)
 	@echo ""
 	@echo "Binary: software/led_server/led_server_pb"
-	@echo "Deploy to board (replace \$$BOARD with your board address):"
-	@echo "  scp software/led_server/led_server_pb root@\$$BOARD:/usr/bin/"
-	@echo "  ssh root@\$$BOARD 'chmod +x /usr/bin/led_server_pb && led_server_pb &'"
+	@echo "Deploy: make deploy-server-pb BOARD=<board-ip>"
+
+# ── Install a cross-compiled server on the running board ─────────────────────
+# Needs your SSH key on the board: ssh-copy-id root@<board-ip>
+deploy-server: server-cross
+	$(call BOARD_INSTALL,$(BOARD),software/led_server/led_server,led_server,/etc/init.d/S40led_server stop,/etc/init.d/S40led_server start)
+
+deploy-server-pb: server-pb-cross
+	$(call BOARD_INSTALL,$(BOARD),software/led_server/led_server_pb,led_server_pb,killall led_server_pb 2>/dev/null,{ led_server_pb >/var/log/led_server_pb.log 2>&1 </dev/null & }; sleep 1; pidof led_server_pb >/dev/null || { cat /var/log/led_server_pb.log >&2; exit 1; })
 
 # ── Regenerate protobuf stubs from proto/led_command.proto ───────────────────
-# Requires: pip install nanopb grpcio-tools
-proto:
+# The generators are installed into .venv/ (requirements-proto.txt).
+$(VENV)/.proto: requirements-proto.txt | venv
+	$(VENV_PY) -m pip install --quiet -r requirements-proto.txt
+	@touch $@
+
+proto: $(VENV)/.proto
 	@echo "Generating nanopb C stubs..."
-	python3 $(NANOPB_GEN) $(PROJECT_DIR)/proto/led_command.proto \
-	    -D $(PROJECT_DIR)/software/led_server/ 2>&1 | grep -v "^$$"
-	@# Generator outputs into a 'proto/' subdir — flatten to led_server/
-	@if [ -f $(PROJECT_DIR)/software/led_server/proto/led_command.pb.c ]; then \
-	    mv $(PROJECT_DIR)/software/led_server/proto/led_command.pb.c \
-	       $(PROJECT_DIR)/software/led_server/led_command.pb.c; \
-	    mv $(PROJECT_DIR)/software/led_server/proto/led_command.pb.h \
-	       $(PROJECT_DIR)/software/led_server/led_command.pb.h; \
-	    rmdir $(PROJECT_DIR)/software/led_server/proto 2>/dev/null || true; \
-	    sed -i 's|#include "proto/led_command.pb.h"|#include "led_command.pb.h"|' \
-	        $(PROJECT_DIR)/software/led_server/led_command.pb.c; \
-	fi
+	cd proto && PATH="$(VENV)/bin:$$PATH" $(VENV_PY) "$(NANOPB_GEN)" \
+	    -D ../software/led_server led_command.proto
 	@echo "Generating Python stubs..."
-	python3 -m grpc_tools.protoc \
+	$(VENV_PY) -m grpc_tools.protoc \
 	    --proto_path=$(PROJECT_DIR)/proto \
 	    --python_out=$(PROJECT_DIR)/client/ \
 	    $(PROJECT_DIR)/proto/led_command.proto
@@ -201,8 +212,52 @@ proto:
 test:
 	cd client && python3 test_protocol.py
 
-test-pb:
-	cd client && python3 test_protocol_pb.py
+test-pb: venv
+	cd client && $(VENV_PY) test_protocol_pb.py
+
+venv: $(VENV)/.installed
+
+$(VENV)/.installed: dashboard/requirements.txt
+	@echo "Installing the Python packages into .venv/ ..."
+	@python3 -m venv $(VENV) || { echo "Install the venv module: sudo apt install python3-venv" >&2; exit 1; }
+	$(VENV_PY) -m pip install --quiet -r dashboard/requirements.txt
+	@touch $@
+
+# ── LED control from the PC ──────────────────────────────────────────────────
+#   make set-led BOARD=192.168.1.100 VAL=0xA5
+VAL       ?= 0xA5
+ANIMATION ?= all
+
+define REQUIRE_BOARD
+@test -n '$(BOARD)' || { echo "Error: name the board, e.g.: make $@ BOARD=192.168.1.100" >&2; exit 1; }
+endef
+
+find-board:
+	@python3 client/find_board.py
+
+set-led:
+	$(REQUIRE_BOARD)
+	python3 client/send_led_pattern.py --host '$(BOARD)' --pattern '$(VAL)'
+
+get-led:
+	$(REQUIRE_BOARD)
+	python3 client/send_led_pattern.py --host '$(BOARD)' --get
+
+animate:
+	$(REQUIRE_BOARD)
+	python3 client/send_led_pattern.py --host '$(BOARD)' --animate '$(ANIMATION)'
+
+set-led-pb: venv
+	$(REQUIRE_BOARD)
+	$(VENV_PY) client/send_led_pattern_pb.py --host '$(BOARD)' --pattern '$(VAL)'
+
+get-led-pb: venv
+	$(REQUIRE_BOARD)
+	$(VENV_PY) client/send_led_pattern_pb.py --host '$(BOARD)' --get
+
+animate-pb: venv
+	$(REQUIRE_BOARD)
+	$(VENV_PY) client/send_led_pattern_pb.py --host '$(BOARD)' --animate '$(ANIMATION)'
 
 # ── Phase 7.6: Web Dashboard ─────────────────────────────────────────────────
 # Installs Python dependencies and starts the asyncio gateway that serves
@@ -213,11 +268,10 @@ test-pb:
 #   make dashboard BOARD=fe80::2833:8aff:fe95:cb3d%eth0
 BOARD ?=
 
-dashboard:
+dashboard: venv
 ifndef BOARD
 	$(error Set BOARD=<board-ip>, e.g.: make dashboard BOARD=192.168.1.100)
 endif
-	pip3 install --quiet -r $(PROJECT_DIR)/dashboard/requirements.txt
 	@echo ""
 	@echo "═══════════════════════════════════════════════════════════════════"
 	@echo "  Phase 7.6 — LED Web Dashboard"
@@ -226,11 +280,11 @@ endif
 	@echo "  Press Ctrl+C to stop the gateway."
 	@echo "═══════════════════════════════════════════════════════════════════"
 	@echo ""
-	python3 $(PROJECT_DIR)/dashboard/gateway.py --host '$(BOARD)'
+	$(VENV_PY) $(PROJECT_DIR)/dashboard/gateway.py --host '$(BOARD)'
 
 # ── Phase 7.6: gateway unit tests (no board required) ────────────────────────
-test-dashboard:
-	cd $(PROJECT_DIR)/dashboard && python3 test_gateway.py
+test-dashboard: venv
+	cd $(PROJECT_DIR)/dashboard && $(VENV_PY) test_gateway.py
 
 # ── Flash SD card ─────────────────────────────────────────────────────────────
 SDCARD ?=
@@ -249,5 +303,5 @@ endif
 clean:
 	rm -f $(RBF_FILE)
 	$(MAKE) -C software/led_server clean 2>/dev/null || true
-	rm -rf buildroot-*
+	rm -rf buildroot-* $(VENV)
 	@echo "Cleaned."

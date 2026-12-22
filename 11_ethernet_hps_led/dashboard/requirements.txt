@@ -1,2 +1,2 @@
 websockets>=10.0
-protobuf>=4.0
+protobuf>=6.31.1
