@@ -27,6 +27,8 @@ QUARTUS_SUPPORTED ?= 23.1 25.1
 NEEDS_SOFTWARE_TOOLS ?= 1
 
 include ../common/make/quartus-version.mk
+include ../common/make/buildroot-host.mk
+include ../common/make/board-ssh.mk
 
 # ── FPGA bitstream (reused unchanged from Phase 6 / 10_linux_led) ────────────
 PHASE6_RBF    := $(REPO_ROOT)/10_linux_led/de10_nano.rbf
@@ -48,7 +50,7 @@ PORT ?= 4840
 NODE ?= fpga.led_pattern
 VAL  ?= 0xA5
 
-.PHONY: all help rbf server-host server-cross test compare \
+.PHONY: all help rbf server-host sim server-cross deploy-server test compare \
         browse read write call subscribe pubsub-listen \
         buildroot-download buildroot-config buildroot sdcard flash clean
 
@@ -59,6 +61,8 @@ help:
 	@echo "  test                        — Run automated unit & integration tests (no board required)"
 	@echo "  compare                     — Compare wire protocols: 11_ethernet_hps_led vs 17_opcua_hps_led"
 	@echo "  server-host                 — Compile led_opcua_server for local PC (--sim mode)"
+	@echo "  sim                         — Run the simulated server on this PC (Ctrl+C stops it)"
+	@echo "  deploy-server HOST=<ip>     — Install and restart the server on a running board"
 	@echo "  server-cross                — Cross-compile led_opcua_server for ARM Cortex-A9"
 	@echo "  browse HOST=<ip>            — Browse the DE10-Nano OPC UA Address Space (port $(PORT))"
 	@echo "  read HOST=<ip> [NODE=...]   — Read an OPC UA Variable node (default: $(NODE))"
@@ -89,6 +93,10 @@ $(RBF_FILE): $(PHASE6_RBF)
 server-host:
 	$(MAKE) -C software/opcua_server sim
 
+# The server with a simulated LED register, to try the client without a board.
+sim: server-host
+	software/opcua_server/led_opcua_server_sim --sim --port $(PORT)
+
 server-cross:
 	@if command -v arm-linux-gnueabihf-gcc >/dev/null 2>&1; then \
 	  $(MAKE) -B -C software/opcua_server CC=arm-linux-gnueabihf-gcc all; \
@@ -96,7 +104,17 @@ server-cross:
 	  $(call SWTOOL,$(MAKE) -B -C software/opcua_server CC=arm-linux-gnueabihf-gcc all); \
 	fi
 	@echo "Binary: software/opcua_server/led_opcua_server"
-	@echo "Deploy: scp software/opcua_server/led_opcua_server root@<board-ip>:/usr/bin/"
+	@echo "Deploy: make deploy-server HOST=<board-ip>"
+
+# Needs your SSH key on the board: ssh-copy-id root@<board-ip>
+# The Linux image of Phase 7 has no init script for this server: start it directly.
+UA_INIT  := /etc/init.d/S40led_opcua_server
+UA_LOG   := /var/log/led_opcua_server.log
+UA_STOP  := $(UA_INIT) stop 2>/dev/null; killall led_opcua_server 2>/dev/null
+UA_START := { if [ -x $(UA_INIT) ]; then $(UA_INIT) start; else led_opcua_server >$(UA_LOG) 2>&1 </dev/null & fi; }; \
+            sleep 1; pidof led_opcua_server >/dev/null || { cat $(UA_LOG) >&2; exit 1; }
+deploy-server: server-cross
+	$(call BOARD_INSTALL,$(HOST),software/opcua_server/led_opcua_server,led_opcua_server,$(UA_STOP),$(UA_START))
 
 # ── Automated Tests & Wire Protocol Comparison (No Board Required) ───────────
 test: server-host
@@ -146,13 +164,13 @@ $(BUILDROOT_DIR)/Makefile:
 	rm -f $(BUILDROOT_TARBALL)
 
 buildroot-config: $(BUILDROOT_DIR)/Makefile
-	PATH="$(CLEAN_PATH)" $(MAKE) -C $(BUILDROOT_DIR) \
+	PATH="$(CLEAN_PATH)" $(MAKE) -C $(BUILDROOT_DIR) $(BUILDROOT_HOST) \
 	    BR2_EXTERNAL=$(BR2_EXTERNAL_DIR) de10_nano_defconfig
 
 buildroot: rbf buildroot-config
-	PATH="$(CLEAN_PATH)" $(MAKE) -C $(BUILDROOT_DIR) \
+	PATH="$(CLEAN_PATH)" $(MAKE) -C $(BUILDROOT_DIR) $(BUILDROOT_HOST) \
 	    fpga-led-dirclean fpga-mgr-load-dirclean led-opcua-server-dirclean
-	PATH="$(CLEAN_PATH)" $(MAKE) -C $(BUILDROOT_DIR)
+	PATH="$(CLEAN_PATH)" $(MAKE) -C $(BUILDROOT_DIR) $(BUILDROOT_HOST)
 	@echo ""
 	@echo "═══════════════════════════════════════════════════════════════════"
 	@echo "  Build complete! SD card image: $(SDCARD_IMG)"
