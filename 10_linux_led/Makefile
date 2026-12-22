@@ -26,6 +26,7 @@ QUARTUS_SUPPORTED ?= 23.1 25.1
 NEEDS_SOFTWARE_TOOLS ?= 0
 
 include ../common/make/quartus-version.mk
+include ../common/make/buildroot-host.mk
 
 # Root-level project (no quartus/ subdir): QTOOL default-cds into
 # $(PROJECT_NAME)/quartus, which does not exist here.  Override QTOOL to cd
@@ -35,7 +36,7 @@ QTOOL = cd $(QROOT)/$(PROJECT_NAME) && \
         export PATH="$(QUARTUS_BIN):$(QUARTUS_HOME)/quartus/sopc_builder/bin:$(QUARTUS_HOME)/nios2eds/bin:$(QUARTUS_HOME)/niosv/bin:$$PATH" && \
         $(1)
 else
-QTOOL = docker run --rm --user $$(id -u):$$(id -g) \
+QTOOL = docker run --rm $(DOCKER_RUN_ARGS) --user $$(id -u):$$(id -g) \
         -v $(REPO_ROOT):/work \
         $(DOCKER_IMAGE) \
         bash -c '$(1)'
@@ -111,16 +112,16 @@ CLEAN_PATH := $(shell echo "$$PATH" | tr ':' '\n' | grep -v ' ' | paste -sd:)
 
 # ── Buildroot configuration ──────────────────────────────────────────────────
 buildroot-config: $(BUILDROOT_DIR)/Makefile
-	PATH="$(CLEAN_PATH)" $(MAKE) -C $(BUILDROOT_DIR) BR2_EXTERNAL=$(BR2_EXTERNAL_DIR) de10_nano_defconfig
+	PATH="$(CLEAN_PATH)" $(MAKE) -C $(BUILDROOT_DIR) $(BUILDROOT_HOST) BR2_EXTERNAL=$(BR2_EXTERNAL_DIR) de10_nano_defconfig
 
 # ── Buildroot full build ──────────────────────────────────────────────────────
 # Force-clean local packages so source changes are always picked up.
 # Buildroot's local site method caches package sources by VERSION, so
 # unchanged versions silently skip re-extraction.
 buildroot: buildroot-config
-	PATH="$(CLEAN_PATH)" $(MAKE) -C $(BUILDROOT_DIR) \
+	PATH="$(CLEAN_PATH)" $(MAKE) -C $(BUILDROOT_DIR) $(BUILDROOT_HOST) \
 		fpga-led-dirclean fpga-mgr-load-dirclean
-	PATH="$(CLEAN_PATH)" $(MAKE) -C $(BUILDROOT_DIR)
+	PATH="$(CLEAN_PATH)" $(MAKE) -C $(BUILDROOT_DIR) $(BUILDROOT_HOST)
 	@echo ""
 	@echo "═══════════════════════════════════════════════════════════════════"
 	@echo "  Build complete!"
@@ -149,10 +150,11 @@ endif
 
 # ── Cross-compile app standalone (without Buildroot) ──────────────────────────
 # Useful for quick iterations: recompile the app, scp to the running board.
-ARM_CC ?= arm-linux-gnueabihf-gcc
+# The compiler that Buildroot has built (make buildroot)
+ARM_CC ?= $(BR2_OUTPUT_DIR)/host/bin/arm-linux-gcc
 
 app-cross:
-	$(MAKE) -C software/fpga_led CC=$(ARM_CC) CFLAGS="-O2 -Wall -Wextra"
+	$(MAKE) -C software/fpga_led CC="$(if $(findstring /,$(ARM_CC)),$(abspath $(ARM_CC)),$(ARM_CC))" CFLAGS="-O2 -Wall -Wextra"
 	@echo "Binary: software/fpga_led/fpga_led"
 	@echo "  scp software/fpga_led/fpga_led root@<board-ip>:/usr/bin/"
 
