@@ -689,7 +689,8 @@ nios2-elf-gcc -DALT_SINGLE_THREADED=1 -DNIOS2 \
   -I<bsp-dir> -I<bsp-dir>/HAL/inc -I<bsp-dir>/drivers/inc \
   -Os -g -Wall -Wextra \
   -mno-hw-div -mno-hw-mul \
-  -T<bsp-dir>/linker.x -L<bsp-dir> -lhal_bsp \
+  -T<bsp-dir>/linker.x -L<bsp-dir> \
+  -msys-crt0=<bsp-dir>/obj/HAL/src/crt0.o -msys-lib=hal_bsp \
   -Wl,--gc-sections \
   main.c -o <name>.elf
 ```

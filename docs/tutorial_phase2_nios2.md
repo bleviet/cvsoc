@@ -491,8 +491,12 @@ CFLAGS := -DALT_SINGLE_THREADED=1 -DNIOS2 \
            -I$(BSP_DIR) -I$(BSP_DIR)/HAL/inc -I$(BSP_DIR)/drivers/inc \
            -Os -g -Wall -Wextra \
            -mno-hw-div -mno-hw-mul
-LDFLAGS := -T$(BSP_DIR)/linker.x -L$(BSP_DIR) -lhal_bsp -Wl,--gc-sections
+LDFLAGS := -T$(BSP_DIR)/linker.x -L$(BSP_DIR) \
+           -msys-crt0=$(BSP_DIR)/obj/HAL/src/crt0.o -msys-lib=hal_bsp \
+           -Wl,--gc-sections
 ```
+
+`-msys-crt0` links the start code of the HAL. Without it, the compiler takes its own, which neither copies the initial values of variables nor switches interrupts on.
 
 The `-mno-hw-div -mno-hw-mul` flags tell the compiler to emit software divide and multiply routines instead of hardware instructions — required for the Nios II/e Tiny variant, which has no hardware multiplier.
 
@@ -501,7 +505,7 @@ Expected output:
 ```
 nios2-elf-gcc ... main.c -o nios2_led.elf ...
    text    data     bss     dec     hex
-   1404       0       8    1412     584   nios2_led.elf
+   9068    5712     292   15072    3ae0   nios2_led.elf
 ```
 
 The `.elf` fits well within the 32 KB on-chip RAM.

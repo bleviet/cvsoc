@@ -302,7 +302,7 @@ Expected final output:
 ```
 nios2-elf-size nios2_interrupts.elf
    text    data     bss     dec     hex filename
-   2176       4      12    2192     890 nios2_interrupts.elf
+   8660    5716     296   14672    3950 nios2_interrupts.elf
 ```
 
 <!-- run: build06 -->

@@ -36,7 +36,7 @@
       "dir": "08_nios2_debug/quartus",
       "target": "all",
       "needs": ["image"],
-      "sources": ["08_nios2_debug/software/app/*.c"],
+      "sources": ["08_nios2_debug/software/app/*.c", "08_nios2_debug/software/app/Makefile"],
       "outputs": ["08_nios2_debug/quartus/de10_nano.sof", "08_nios2_debug/software/app/nios2_debug.elf"],
       "stages": "quartus-hps",
       "locks": ["08_nios2_debug", "06_nios2_interrupts"]

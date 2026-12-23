@@ -162,7 +162,7 @@ The output is `software/app/nios2_debug.elf`. Verify the size:
 
 ```
    text    data     bss     dec     hex filename
-   3036      16     272    3324     cfc nios2_debug.elf
+   9516    5728     292   15536    3cb0 nios2_debug.elf
 ```
 
 ### What the firmware does

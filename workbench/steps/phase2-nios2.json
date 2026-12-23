@@ -51,7 +51,7 @@
       "dir": "04_nios2_led/quartus",
       "target": "app",
       "needs": ["bsp"],
-      "sources": ["04_nios2_led/software/app/*.c"],
+      "sources": ["04_nios2_led/software/app/*.c", "04_nios2_led/software/app/Makefile"],
       "outputs": ["04_nios2_led/software/app/nios2_led.elf"],
       "locks": ["04_nios2_led"]
     },
@@ -86,7 +86,7 @@
       "target": "download-elf",
       "needs": ["app", "program"],
       "usb": true,
-      "sources": ["04_nios2_led/software/app/*.c"],
+      "sources": ["04_nios2_led/software/app/*.c", "04_nios2_led/software/app/Makefile"],
       "expect": "Starting processor",
       "expect_missing": "The program was not started.",
       "locks": ["jtag", "04_nios2_led"],
